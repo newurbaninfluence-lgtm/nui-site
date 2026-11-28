@@ -61,8 +61,8 @@ const page = (p, msg) => html(msg ? 400 : 200, `<!doctype html><meta charset=utf
 async function authorize(event) {
   const isPost = event.httpMethod === 'POST';
   const p = isPost ? parseForm(event) : (event.queryStringParameters || {});
-  if (!(await A.oauthEnabled())) return html(503, '<p>Temporarily unavailable.</p>');
-  const c = await loadClient(p.client_id, p.redirect_uri);
+  const [enabled, c] = await Promise.all([A.oauthEnabled(), loadClient(p.client_id, p.redirect_uri)]);
+  if (!enabled) return html(503, '<p>Temporarily unavailable.</p>');
   if (!c) return html(400, '<p>Invalid client or redirect URI.</p>'); // never redirect to an unvalidated URI
   const back = (q) => ({ statusCode: 302, headers: { Location: p.redirect_uri + (p.redirect_uri.includes('?') ? '&' : '?') + new URLSearchParams({ ...q, ...(p.state ? { state: p.state } : {}), iss: A.baseUrl(event) }), 'Cache-Control': 'no-store' }, body: '' });
   if (p.response_type && p.response_type !== 'code' && !isPost) return back({ error: 'unsupported_response_type' });
@@ -72,12 +72,15 @@ async function authorize(event) {
   if (!isPost) return page(p);
   if (throttle('auth' + ip(event), 8)) return page(p, 'Too many attempts. Wait a minute.');
   const code = String(p.connect_code || '').trim();
-  const used = code ? await A.sb(`mcp_connect_codes?code_hash=eq.${A.hash(code)}&used_at=is.null&expires_at=gt.${A.enc(A.nowIso())}`, { method: 'PATCH', body: { used_at: A.nowIso() }, prefer: 'return=representation' }) : [];
+  const chash = code ? A.hash(code) : null;
+  const used = chash ? await A.sb(`mcp_connect_codes?select=preset&code_hash=eq.${chash}&used_at=is.null&expires_at=gt.${A.enc(A.nowIso())}`) : [];
   if (!used || !used.length) { await A.audit(c.client_id, 'connect_code_denied'); return page(p, 'Invalid or expired connect code.'); }
   const scopes = A.presetScopes(used[0].preset || c.preset);
   const authCode = A.rand('nui_ac_');
-  await A.sb('mcp_auth_codes', { method: 'POST', body: { code_hash: A.hash(authCode), client_id: c.client_id, redirect_uri: p.redirect_uri, code_challenge: p.code_challenge, scopes, resource: resource || null, expires_at: A.inSecs(300) } });
-  await A.audit(c.client_id, 'authorize_ok', scopes.join(' '));
+  await Promise.all([
+    A.sb('mcp_auth_codes', { method: 'POST', body: { code_hash: A.hash(authCode), client_id: c.client_id, redirect_uri: p.redirect_uri, code_challenge: p.code_challenge, scopes, resource: resource || null, connect_code_hash: chash, expires_at: A.inSecs(300) } }),
+    A.audit(c.client_id, 'authorize_ok', scopes.join(' '))
+  ]);
   return back({ code: authCode });
 }
 
@@ -105,6 +108,8 @@ async function token(event) {
     if (!claimed.length) return oerr(400, 'invalid_grant', 'Invalid code');
     if (b.client_id !== r.client_id || b.redirect_uri !== r.redirect_uri || !safeEq(s256(b.code_verifier), r.code_challenge)) { await A.audit(r.client_id, 'token_denied', 'pkce/redirect/client mismatch'); return oerr(400, 'invalid_grant', 'Verification failed'); }
     if (b.resource && b.resource.replace(/\/$/, '') !== A.baseUrl(event) + '/mcp') return oerr(400, 'invalid_target', 'resource mismatch');
+    const cc = r.connect_code_hash ? await A.sb(`mcp_connect_codes?code_hash=eq.${r.connect_code_hash}&used_at=is.null&expires_at=gt.${A.enc(A.nowIso())}`, { method: 'PATCH', body: { used_at: A.nowIso() }, prefer: 'return=representation' }) : [];
+    if (!cc.length) { await A.audit(r.client_id, 'token_denied', 'connect code already redeemed/expired'); return oerr(400, 'invalid_grant', 'Connect code already used or expired'); }
     await A.audit(r.client_id, 'token_issued');
     return issue(r.client_id, r.scopes, A.rand('f_', 12));
   }

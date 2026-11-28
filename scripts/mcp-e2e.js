@@ -63,8 +63,14 @@ async function connect(clientId, scope) {
     t('authorize: wrong connect code denied', r.status === 400 && !r.headers.get('location'));
     r = await form('/oauth/authorize', { ...bad.p, code_challenge: 'short' });
     t('authorize: weak PKCE challenge rejected', (r.headers.get('location') || '').includes('error='));
-    const used = await form('/oauth/authorize', { ...bad.p, connect_code: bad.cc });
-    t('connect code is single-use', used.status === 400);
+    const again = await form('/oauth/authorize', { ...bad.p, connect_code: bad.cc });
+    t('authorize retry with same code is safe (browser retry)', again.status === 302 && !!new URL(again.headers.get('location')).searchParams.get('code'));
+    const first = await form('/oauth/token', { grant_type: 'authorization_code', code: bad.code, redirect_uri: REDIR, client_id: client.client_id, code_verifier: bad.verifier });
+    t('first redemption succeeds', first.status === 200);
+    const second = await form('/oauth/token', { grant_type: 'authorization_code', code: new URL(again.headers.get('location')).searchParams.get('code'), redirect_uri: REDIR, client_id: client.client_id, code_verifier: bad.verifier });
+    t('connect code single-use at redemption (2nd auth code refused)', second.status === 400);
+    const tA = Date.now(); await form('/oauth/authorize', { ...bad.p, connect_code: 'nope' }); const ms = Date.now() - tA;
+    t('authorize latency < 2500ms (was ~3500)', ms < 2500, ms + 'ms');
 
     // full flow
     const f = await connect(client.client_id, 'site:read site:write');
