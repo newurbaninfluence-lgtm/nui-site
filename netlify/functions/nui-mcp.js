@@ -16,6 +16,9 @@
 // ========================================================================
 
 const { requireAdmin } = require('./utils/security');
+const { verifyAccessToken, audit, baseUrl } = require('./utils/mcp-auth');
+const { hasScope } = require('./utils/mcp-scopes');
+const { validateEdit } = require('./utils/mcp-edit-guard');
 
 const SERVER = { name: 'nui-back-office', version: '1.0.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -187,15 +190,18 @@ const TOOLS = [
   },
   {
     name: 'list_site_edits',
+    scope: 'site:read',
     description: 'List the live edits on a site (default newurbaninfluence.com). Each edit changes the page in the browser on load — words, links, styles, added blocks, hidden parts, extra CSS — with no deploy.',
     inputSchema: { type: 'object', properties: { site_id: { type: 'string', default: 'newurbaninfluence' }, page: { type: 'string', description: 'Optional page path like / or /restaurants-bars, or * for every page' } } },
     annotations: { readOnlyHint: true },
-    async run({ site_id = 'newurbaninfluence', page } = {}) {
+    async run({ site_id = 'newurbaninfluence', page } = {}, ctx) {
+      if (ctx && ctx.type === 'oauth') site_id = process.env.MCP_FORCE_SITE_ID || 'newurbaninfluence';
       return sb(`site_edits?select=id,page,selector,action,name,value,note,enabled,sort,updated_at&site_id=eq.${enc(site_id)}${page ? '&page=eq.' + enc(page) : ''}&order=page.asc,sort.asc`);
     }
   },
   {
     name: 'save_site_edit',
+    scope: 'site:write',
     description: 'Create or update one live site edit (goes live on the next page load, no deploy). Pass id to update an existing edit. To remove an edit, set enabled=false (edits are never deleted here). Actions: text (selector + value), attr (selector + name + value), style (selector + name + value), html/after/before/append (selector + HTML value), hide (selector), css (value only).',
     inputSchema: {
       type: 'object',
@@ -205,20 +211,28 @@ const TOOLS = [
         note: { type: 'string', description: 'Plain words: what this edit does' }, enabled: { type: 'boolean' }, sort: { type: 'integer' }
       }
     },
-    async run(a) {
+    async run(a, ctx) {
+      const oauth = ctx && ctx.type === 'oauth';
+      const pinned = process.env.MCP_FORCE_SITE_ID || 'newurbaninfluence';
+      if (oauth) a = { ...a, site_id: pinned };
       const row = {};
       for (const k of ['page', 'selector', 'action', 'name', 'value', 'note', 'enabled', 'sort']) if (a[k] !== undefined) row[k] = a[k];
       if (row.action && !EDIT_ACTIONS.includes(row.action)) throw new Error('action must be one of ' + EDIT_ACTIONS.join(', '));
       if (row.action === 'attr' && /^on/i.test(row.name || '')) throw new Error('Event-handler attributes are not allowed');
+      if (a.id && oauth) {
+        const cur = await sb(`site_edits?select=action&id=eq.${enc(a.id)}&site_id=eq.${enc(pinned)}`);
+        if (!cur.length || cur[0].action !== 'text') throw new Error('You can only change existing text edits');
+      }
+      validateEdit(row, ctx);
       row.updated_at = new Date().toISOString();
       if (a.id) {
-        const out = await sb(`site_edits?id=eq.${enc(a.id)}&select=id,page,selector,action,enabled`, { method: 'PATCH', body: row, prefer: 'return=representation' });
+        const out = await sb(`site_edits?id=eq.${enc(a.id)}${oauth ? '&site_id=eq.' + enc(pinned) : ''}&select=id,page,selector,action,enabled`, { method: 'PATCH', body: row, prefer: 'return=representation' });
         if (!out.length) throw new Error('No edit with id ' + a.id);
         return { saved: true, edit: out[0] };
       }
       if (!row.page || !row.action) throw new Error('page and action are required for a new edit');
       if (row.action !== 'css' && !row.selector) throw new Error('selector is required for this action');
-      row.site_id = a.site_id || 'newurbaninfluence';
+      row.site_id = a.site_id || pinned;
       if (row.enabled === undefined) row.enabled = true;
       const out = await sb('site_edits?select=id,page,selector,action,enabled', { method: 'POST', body: row, prefer: 'return=representation' });
       return { saved: true, edit: out[0] };
@@ -257,7 +271,9 @@ const TOOLS = [
 const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
 const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 
-async function handle(msg) {
+async function handle(msg, ctx = { type: 'admin' }) {
+  const oauth = ctx.type === 'oauth';
+  const visible = TOOLS.filter((t) => !oauth || (t.scope && hasScope(ctx.scopes, t.scope)));
   const { id, method, params = {} } = msg || {};
   const isNotification = id === undefined || id === null;
   switch (method) {
@@ -276,12 +292,13 @@ async function handle(msg) {
     case 'ping':
       return ok(id, {});
     case 'tools/list':
-      return ok(id, { tools: TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
+      return ok(id, { tools: visible.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
     case 'tools/call': {
-      const tool = TOOLS.find((t) => t.name === params.name);
+      const tool = visible.find((t) => t.name === params.name);
       if (!tool) return fail(id, -32602, 'Unknown tool: ' + params.name);
       try {
-        const data = await tool.run(params.arguments || {});
+        const data = await tool.run(params.arguments || {}, ctx);
+        if (oauth) audit(ctx.client_id, 'tool:' + tool.name, JSON.stringify(params.arguments || {}).slice(0, 200));
         return ok(id, { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] });
       } catch (e) {
         return ok(id, { content: [{ type: 'text', text: 'Error: ' + e.message }], isError: true });
@@ -300,16 +317,21 @@ exports.handler = async (event) => {
   const h = event.headers || {};
   const bearer = (h.authorization || h.Authorization || '').replace(/^Bearer\s+/i, '');
   const auth = requireAdmin({ ...event, headers: { ...h, 'x-admin-token': h['x-admin-token'] || h['X-Admin-Token'] || bearer } });
-  if (!auth.authorized) return { statusCode: 401, headers: { ...HEADERS, 'WWW-Authenticate': 'Bearer' }, body: JSON.stringify({ error: 'Unauthorized' }) };
-  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: 'Supabase not configured' }) };
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return auth.authorized ? { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: 'Supabase not configured' }) } : { statusCode: 401, headers: { ...HEADERS, 'WWW-Authenticate': 'Bearer' }, body: JSON.stringify({ error: 'Unauthorized' }) };
+  let ctx = { type: 'admin' };
+  if (!auth.authorized) {
+    const p = await verifyAccessToken(bearer);
+    if (!p) return { statusCode: 401, headers: { ...HEADERS, 'WWW-Authenticate': 'Bearer resource_metadata="' + baseUrl(event) + '/.well-known/oauth-protected-resource"' }, body: JSON.stringify({ error: 'Unauthorized' }) };
+    ctx = p;
+  }
 
   let payload;
   try { payload = JSON.parse(event.body || 'null'); } catch { return { statusCode: 400, headers: HEADERS, body: JSON.stringify(fail(null, -32700, 'Parse error')) }; }
 
   if (Array.isArray(payload)) {
-    const out = (await Promise.all(payload.map(handle))).filter(Boolean);
+    const out = (await Promise.all(payload.map((m) => handle(m, ctx)))).filter(Boolean);
     return out.length ? { statusCode: 200, headers: HEADERS, body: JSON.stringify(out) } : { statusCode: 202, headers: HEADERS, body: '' };
   }
-  const res = await handle(payload);
+  const res = await handle(payload, ctx);
   return res ? { statusCode: 200, headers: HEADERS, body: JSON.stringify(res) } : { statusCode: 202, headers: HEADERS, body: '' };
 };

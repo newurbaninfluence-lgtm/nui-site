@@ -4,8 +4,6 @@
 
 [build.environment]
   CLOUDINARY_CLOUD_NAME = "dlc1yycrq"
-  CLOUDINARY_API_KEY = "298374161394417"
-  CLOUDINARY_API_SECRET = "gyQJJ1uI6RQYC5-tHZngdJ1C1is"
 
 [functions]
   node_bundler = "esbuild"
@@ -249,6 +247,55 @@
   force = true
 
 # SPA fallback — Netlify auto-routes /.netlify/functions/* before this (MUST BE LAST)
+# --- MCP OAuth (must stay above the SPA catch-all) ---
+[[redirects]]
+  from = "/.well-known/oauth-protected-resource"
+  to = "/.netlify/functions/mcp-oauth?r=prm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/oauth-protected-resource/mcp"
+  to = "/.netlify/functions/mcp-oauth?r=prm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/.well-known/oauth-authorization-server"
+  to = "/.netlify/functions/mcp-oauth?r=asm"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/register"
+  to = "/.netlify/functions/mcp-oauth?r=register"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/authorize"
+  to = "/.netlify/functions/mcp-oauth?r=authorize"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/token"
+  to = "/.netlify/functions/mcp-oauth?r=token"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/oauth/revoke"
+  to = "/.netlify/functions/mcp-oauth?r=revoke"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mcp"
+  to = "/.netlify/functions/nui-mcp"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
