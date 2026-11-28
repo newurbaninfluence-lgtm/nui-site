@@ -9,7 +9,7 @@ const J = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Ac
 const json = (code, obj, extra) => ({ statusCode: code, headers: { ...J, ...(extra || {}) }, body: JSON.stringify(obj) });
 const oerr = (code, error, desc) => json(code, { error, error_description: desc });
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const html = (code, body) => ({ statusCode: code, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" }, body });
+const html = (code, body) => ({ statusCode: code, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://chatgpt.com https://chat.openai.com; frame-ancestors 'none'" }, body });
 
 // tiny in-memory throttle (per warm instance)
 const hits = new Map();
