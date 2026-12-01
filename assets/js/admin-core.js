@@ -504,6 +504,8 @@ async function loadAdminCalendarPanel() {
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
 <h2 style="font-size: 20px; font-weight: 600; color: var(--admin-text);">${monthNames[currentMonth]} ${currentYear}</h2>
 <div class="flex-gap-8">
+<button class="btn-admin" onclick="NuiVideo.link()" style="padding: 6px 12px; font-size: 12px;">Copy meeting link</button>
+<button class="btn-admin" onclick="NuiVideo.start()" style="padding: 6px 12px; font-size: 12px;">Start video call</button>
 <div style="display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--admin-text-muted);">
 <span style="width: 10px; height: 10px; background: #3b82f6; border-radius: 50%;"></span> Meetings
 </div>

@@ -64,6 +64,7 @@ var _HM_ICON = {
     order: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>',
     client: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>',
     invoice: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/></svg>',
+    video: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m22 8-7 4 7 4z"/></svg>',
     money: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
     search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.3-4.3"/></svg>'
 };
@@ -124,7 +125,8 @@ function loadAdminDashboardPanel() {
         '<button class="hm-q red" onclick="showAdminPanel(\'neworder\')">' + _HM_ICON.order + 'New order</button>' +
         '<button class="hm-q" onclick="showAdminPanel(\'clients\');setTimeout(function(){window.NuiClientHub&&NuiClientHub.addClient()},400)">' + _HM_ICON.client + 'Add client</button>' +
         '<button class="hm-q" onclick="showAdminPanel(\'invoices\')">' + _HM_ICON.invoice + 'Send invoice</button>' +
-        '<button class="hm-q" onclick="showAdminPanel(\'money\')">' + _HM_ICON.money + 'Money &amp; Profit</button></div>';
+        '<button class="hm-q" onclick="showAdminPanel(\'money\')">' + _HM_ICON.money + 'Money &amp; Profit</button>' +
+        '<button class="hm-q" onclick="NuiVideo.start()">' + _HM_ICON.video + 'Start video call</button></div>';
     el.innerHTML = '<div class="hm"><div class="hm-top"><div><h2 class="hm-hi">' + hello + ', ' + _mnyEsc(first) + '</h2><div class="hm-date">' +
         new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + '</div></div>' + quick + '</div>' +
         '<div id="hmBody"><div class="hm-card hm-msg">Loading your numbers…</div></div></div>';
