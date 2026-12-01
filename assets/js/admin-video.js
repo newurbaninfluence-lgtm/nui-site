@@ -1,9 +1,12 @@
-// Free video calls (Jitsi Meet) behind our own branded link.
-// The client opens newurbaninfluence.com/call?r=ROOM (our page), which leads into the private room.
-// Faren goes straight into the room. Emails to clients are always previewed first, then sent by a tap.
+// Video calls on our own branded page: newurbaninfluence.com/call?r=ROOM.
+// The call runs inside that page (8x8 free plan) once its keys are set, otherwise it opens on meet.jit.si.
+// Faren opens the same page as host (&host=1), which gives him Share screen. Emails to clients are always previewed first, then sent by a tap.
 window.NuiVideo = (function () {
-  var HOST = 'https://meet.jit.si/';
   var SITE = 'https://newurbaninfluence.com/call?r=';
+  function hostPage(r, link) {
+    var w = /[?&]when=([^&]*)/.exec(String(link || ''));
+    return '/call?r=' + r + (w ? '&when=' + w[1] : '') + '&host=1';
+  }
   var OK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>';
   var BAD = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="3"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   function room() {
@@ -12,6 +15,7 @@ window.NuiVideo = (function () {
     a.forEach(function (b) { s += (b % 36).toString(36); });
     return 'NUI-' + s;
   }
+  function invite_room(l) { return roomOf(l); }
   function roomOf(link) { var m = /[?&]r=(NUI-[a-z0-9]{8})/.exec(String(link || '')); return m ? m[1] : null; }
   function token() { try { return localStorage.getItem('nui_admin_token') || ''; } catch (e) { return ''; } }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -47,7 +51,7 @@ window.NuiVideo = (function () {
     // Start a call now: opens the room for Faren, copies the branded link to send to a client.
     start: function () {
       var r = room();
-      window.open(HOST + r, '_blank', 'noopener');
+      window.open(hostPage(r), '_blank', 'noopener');
       copy(SITE + r).then(function () { toast('Video call started. Client link copied, paste it to your client.'); },
                           function () { toast('Video call started. Copy the link from the address bar of the new tab.'); });
       return SITE + r;
@@ -61,11 +65,12 @@ window.NuiVideo = (function () {
     // Join a booked call from the calendar. Uses the saved room, or makes one for older bookings.
     join: function (meetingId, callLink) {
       var r = roomOf(callLink);
-      if (r) { window.open(HOST + r, '_blank', 'noopener'); toast('Call opened. You may be asked to sign in as host.'); return; }
+      if (r) { window.open(hostPage(r, callLink), '_blank', 'noopener'); toast('Call room opened.'); return; }
       var w = window.open('', '_blank');
       api({ meeting_id: meetingId, action: 'link' }).then(function (j) {
-        if (w) w.location = j.hostUrl; else window.open(j.hostUrl, '_blank');
-        toast('Call opened. You may be asked to sign in as host.');
+        var u = hostPage(invite_room(j.callUrl), j.callUrl);
+        if (w) w.location = u; else window.open(u, '_blank');
+        toast('Call room opened.');
         if (window.loadAdminCalendarPanel) window.loadAdminCalendarPanel();
       }).catch(function (e) { if (w) w.close(); toast(e.message, true); });
     },

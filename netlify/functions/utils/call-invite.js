@@ -31,8 +31,8 @@ function clientLink(room, date, time, name) {
   return `${SITE}/call?r=${encodeURIComponent(room)}${w ? '&when=' + encodeURIComponent(w) : ''}${first ? '&n=' + encodeURIComponent(first) : ''}`;
 }
 
-// The room link Faren uses himself, straight into the call.
-function hostLink(room) { return `https://meet.jit.si/${room}`; }
+// The page Faren opens himself, as host (he can share his screen there).
+function hostLink(room) { return `${SITE}/call?r=${encodeURIComponent(room)}&host=1`; }
 
 function roomFromLink(link) {
   const m = /[?&]r=(NUI-[a-z0-9]{8})/.exec(String(link || ''));

@@ -58,7 +58,14 @@ exports.handler = async (event) => {
       posts.forEach((p) => { const l = localParts(p.scheduled_for); ev.push({ id: p.id, kind: 'post', date: l.date, time: l.time, title: 'Post to ' + (p.platform || 'social'), note: String(p.caption || '').slice(0, 100) }); });
       hpost.forEach((p) => { const l = localParts(p.scheduled_at); ev.push({ id: p.id, kind: 'post', date: l.date, time: l.time, title: 'Hideaway post', note: String(p.caption || '').slice(0, 100) }); });
       custom.forEach((c) => { const l = localParts(c.starts_at); ev.push({ id: c.id, kind: c.kind === 'reminder' ? 'reminder' : 'block', date: l.date, time: c.all_day ? '' : l.time, title: c.title, note: c.note || '', own: true }); });
-      return ok({ events: ev });
+      // Free video plan: 24 client calls a month in our own call room (see call-token.js).
+      let calls = null;
+      if (process.env.JAAS_APP_ID) {
+        const month = new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()).slice(0, 7) + '-01';
+        const r = await fetch(`${url}/rest/v1/meetings?metadata->>jaas_joined_at=gte.${month}&select=id`, { headers: { ...json, Prefer: 'count=exact', Range: '0-0' } }).catch(() => null);
+        if (r && r.ok) calls = { used: Number(String(r.headers.get('content-range') || '').split('/')[1] || 0), free: 24 };
+      }
+      return ok({ events: ev, calls });
     }
 
     const b = JSON.parse(event.body || '{}');

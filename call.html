@@ -20,8 +20,9 @@
   .when-label { margin:0 0 10px; font-weight:600; color:var(--gold); font-size:18px; }
   h1 { font-family:'Anton','Bebas Neue',Impact,sans-serif; font-weight:400; font-size:clamp(46px,9vw,104px); line-height:1.02; margin:0 0 8px; text-transform:uppercase; letter-spacing:.005em; overflow-wrap:anywhere; }
   .tz { margin:0 0 36px; font-size:18px; color:var(--white); }
-  .join { display:inline-flex; align-items:center; justify-content:center; background:var(--red); color:var(--white); text-decoration:none; font-weight:700; font-size:20px; padding:18px 36px; border-radius:12px; border:2px solid var(--red); }
+  .join { display:inline-flex; align-items:center; justify-content:center; background:var(--red); color:var(--white); text-decoration:none; font:inherit; font-weight:700; font-size:20px; padding:18px 36px; border-radius:12px; border:2px solid var(--red); cursor:pointer; }
   .join:hover, .join:focus-visible { background:var(--white); color:var(--black); border-color:var(--white); outline:none; }
+  .join[disabled] { opacity:.7; cursor:default; }
   .steps { margin:56px 0 0; padding:0; list-style:none; display:grid; gap:0; max-width:640px; border-top:1px solid var(--line); }
   .steps li { padding:16px 0; border-bottom:1px solid var(--line); font-size:17px; }
   .steps b { color:var(--white); font-weight:700; }
@@ -29,7 +30,20 @@
   .bad h1 { font-size:clamp(40px,7vw,72px); }
   footer { padding-top:20px; padding-bottom:32px; border-top:1px solid var(--line); font-size:16px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
   footer a { color:var(--white); font-weight:600; }
-  @media (max-width:520px) { main { padding-top:40px; } .join { width:100%; } }
+  /* In-call view: our bar on top, the call fills the rest. Shared screen shows large with both faces beside it. */
+  body.in-call header, body.in-call main, body.in-call footer { display:none; }
+  .callbar { display:none; }
+  body.in-call .callbar { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); background:#0b0b0b; flex-wrap:wrap; }
+  .callbar img { width:28px; height:28px; border-radius:6px; }
+  .callbar .t { font-weight:700; font-size:16px; }
+  .callbar .w { font-size:15px; }
+  .callbar .tip { margin-left:auto; font-size:14px; max-width:520px; }
+  .callbar button { font:inherit; font-size:14px; font-weight:700; background:var(--white); color:var(--black); border:0; border-radius:8px; padding:8px 12px; cursor:pointer; }
+  #room { display:none; flex:1; min-height:0; }
+  body.in-call { height:100vh; height:100dvh; min-height:0; overflow:hidden; }
+  body.in-call #room { display:block; flex:1 1 auto; min-height:0; position:relative; }
+  #room iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:block; }
+  @media (max-width:520px) { main { padding-top:40px; } .join { width:100%; } .callbar .tip { display:none; } }
 </style>
 </head>
 <body>
@@ -42,14 +56,23 @@
   <span>Designing Culture. Building Influence.</span>
   <span>Trouble joining? Text <a href="sms:+12484878747">(248) 487-8747</a></span>
 </footer>
+<div class="callbar" id="callbar">
+  <img src="/icons/icon-192.png" alt="" width="28" height="28">
+  <span class="t" id="cbTitle">New Urban Influence</span>
+  <span class="w" id="cbWhen"></span>
+  <span class="tip" id="cbTip"></span>
+</div>
+<div id="room"></div>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);
   var room = q.get('r') || '';
   var when = (q.get('when') || '').slice(0, 80);
   var first = (q.get('n') || '').replace(/[^\p{L}'-]/gu, '').slice(0, 30);
+  var host = q.get('host') === '1';
   var main = document.getElementById('main');
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  function token() { try { return localStorage.getItem('nui_admin_token') || ''; } catch (e) { return ''; } }
   if (!/^NUI-[a-z0-9]{8}$/.test(room)) {
     main.className = 'bad';
     main.appendChild(el('h1', '', 'This link is not valid'));
@@ -57,20 +80,88 @@
     document.title = 'Call link not valid';
     return;
   }
-  main.appendChild(el('p', 'when-label', (first ? first + ', you have a call with ' : 'Your call with ') + 'Faren Young of New Urban Influence'));
-  main.appendChild(el('h1', '', when || 'Your call is ready'));
+  var JITSI = 'https://meet.jit.si/' + room;
+
+  main.appendChild(el('p', 'when-label', host ? 'Your call room' : (first ? first + ', you have a call with ' : 'Your call with ') + 'Faren Young of New Urban Influence'));
+  main.appendChild(el('h1', '', when || (host ? 'Ready when you are' : 'Your call is ready')));
   if (when) main.appendChild(el('p', 'tz', 'Detroit time (Eastern)'));
-  var a = el('a', 'join', 'Join the call');
-  a.href = 'https://meet.jit.si/' + room;
-  a.rel = 'noopener';
-  main.appendChild(a);
+  var btn = el('button', 'join', host ? 'Start the call' : 'Join the call');
+  btn.type = 'button';
+  main.appendChild(btn);
+  var msg = el('p', 'tz'); msg.setAttribute('role', 'status'); msg.style.margin = '16px 0 0'; main.appendChild(msg);
   var ol = el('ul', 'steps');
-  [['Open this page at your call time.', 'It works on a phone or a computer. No account and no download.'],
-   ['Press Join the call.', 'Say yes when your browser asks to use the camera and microphone.'],
-   ['Wait if you are early.', 'You will be in the room until Faren joins.']].forEach(function (s) {
-    var li = el('li'); var b = el('b', '', s[0]); li.appendChild(b); li.appendChild(document.createTextNode(' ' + s[1])); ol.appendChild(li);
+  (host ? [['Share your screen', 'with the Share screen button in the call. She sees it big, with both of your faces beside it.'],
+           ['To show her a PDF,', 'open it on your computer first, press Share screen, and pick that window.'],
+           ['To walk her through her website,', 'open it in another tab and share that tab.']]
+        : [['Open this page at your call time.', 'It works on a phone or a computer. No account and no download.'],
+           ['Press Join the call.', 'Say yes when your browser asks to use the camera and microphone.'],
+           ['Wait if you are early.', 'You will be in the room until Faren joins.']]).forEach(function (s) {
+    var li = el('li'); li.appendChild(el('b', '', s[0])); li.appendChild(document.createTextNode(' ' + s[1])); ol.appendChild(li);
   });
   main.appendChild(ol);
+
+  // Old way, still free with no limit: the call opens on Jitsi's own site.
+  function openOutside() { location.href = JITSI; }
+
+  function loadScript(src) {
+    return new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+  }
+
+  function startInPage(j) {
+    return loadScript('https://8x8.vc/' + encodeURIComponent(j.appId) + '/external_api.js').then(function () {
+      document.body.classList.add('in-call');
+      document.getElementById('cbTitle').textContent = host ? 'Your call room' : 'Your call with Faren Young';
+      document.getElementById('cbWhen').textContent = when ? when + ' (Detroit time)' : '';
+      document.getElementById('cbTip').textContent = host ? 'To show a PDF or her website: press Share screen and pick that window or tab.' : '';
+      var tools = host
+        ? ['microphone', 'camera', 'desktop', 'tileview', 'chat', 'fullscreen', 'settings', 'hangup']
+        : ['microphone', 'camera', 'tileview', 'chat', 'fullscreen', 'hangup'];
+      var api = new JitsiMeetExternalAPI('8x8.vc', {
+        roomName: j.appId + '/' + j.room,
+        jwt: j.jwt,
+        parentNode: document.getElementById('room'),
+        width: '100%', height: '100%',
+        userInfo: { displayName: j.name },
+        configOverwrite: {
+          prejoinConfig: { enabled: true },
+          disableDeepLinking: true,
+          startWithAudioMuted: false,
+          startWithVideoMuted: false,
+          toolbarButtons: tools,
+          disableInviteFunctions: true,
+          hideConferenceSubject: true,
+          subject: 'New Urban Influence',
+          filmstrip: { disableStageFilmstrip: false },
+          recordingService: { enabled: false },
+          liveStreaming: { enabled: false },
+          transcription: { enabled: false }
+        },
+        interfaceConfigOverwrite: { SHOW_JITSI_WATERMARK: false, SHOW_BRAND_WATERMARK: false, MOBILE_APP_PROMO: false, FILM_STRIP_MAX_HEIGHT: 140 }
+      });
+      api.addListener('readyToClose', function () {
+        api.dispose();
+        document.body.classList.remove('in-call');
+        main.innerHTML = '';
+        main.appendChild(el('p', 'when-label', 'Call ended'));
+        main.appendChild(el('h1', '', host ? 'Nice work' : 'Thanks for your time'));
+        if (!host) main.appendChild(el('p', 'tz', 'Faren will follow up with next steps. Questions? Text (248) 487-8747.'));
+      });
+    });
+  }
+
+  btn.onclick = function () {
+    btn.disabled = true; btn.textContent = 'Opening...'; msg.textContent = '';
+    var h = { 'Content-Type': 'application/json' };
+    if (host) h['X-Admin-Token'] = token();
+    fetch('/.netlify/functions/call-token', { method: 'POST', headers: h, body: JSON.stringify({ room: room, host: host }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not open the call'); return j; }); })
+      .then(function (j) { if (j && j.jaas) return startInPage(j.jaas); openOutside(); })
+      .catch(function (e) {
+        // If anything goes wrong, still get them into the call the old way.
+        if (host && /sign in/i.test(e.message)) { btn.disabled = false; btn.textContent = 'Start the call'; msg.textContent = e.message + '.'; return; }
+        openOutside();
+      });
+  };
 })();
 </script>
 </body>

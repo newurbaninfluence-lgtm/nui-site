@@ -64,6 +64,7 @@
       '.cal-row{display:flex;gap:10px}.cal-row>div{flex:1;min-width:0}',
       '.cal-done{background:#10b981;color:#06281c;border-radius:10px;padding:9px 14px;font-weight:700;display:inline-flex;align-items:center;gap:8px;margin:0 0 10px}',
       '.cal-ok{display:flex;gap:10px;align-items:center;background:rgba(16,185,129,.15);border:1px solid rgba(16,185,129,.5);border-radius:12px;padding:12px;margin:0 0 12px;font-weight:600}',
+      '.cal-use{font-size:14px;margin:0 0 12px;padding:9px 12px;border-radius:10px;background:var(--admin-card,rgba(255,255,255,.08));border:1px solid var(--admin-border,rgba(255,255,255,.12))}.cal-use.warn{border-color:#f59e0b;background:rgba(245,158,11,.15)}',
       '.cal-note{font-size:14px;margin:10px 0 0}.cal-err{color:#fca5a5;font-weight:600}',
       '@media(max-width:700px){.cal-c{min-height:64px}.cal-p{display:none}.cal-c.has{background:rgba(220,38,38,.25)}.cal-t{min-width:0;flex:1}.cal-k{flex-basis:82px}.cal-row{flex-direction:column;gap:0}}'
     ].join('');
@@ -149,7 +150,7 @@
     el.innerHTML = '<div class="cal"><div class="cal-top"><h2>Calendar</h2><button class="cal-go" id="calAdd">+ New meeting</button></div>' +
       '<div class="cal-top"><div class="cal-nav"><button class="cal-b' + (S.view === 'today' ? ' on' : '') + '" data-v="today">Today</button><button class="cal-b' + (S.view === 'week' ? ' on' : '') + '" data-v="week">Week</button><button class="cal-b' + (S.view === 'month' ? ' on' : '') + '" data-v="month">Month</button></div>' +
       '<div class="cal-nav"><button class="cal-b" id="calPrev" aria-label="Back">Back</button><div class="cal-t">' + esc(title()) + '</div><button class="cal-b" id="calNext" aria-label="Forward">Forward</button></div></div>' +
-      (S.msg ? '<div class="cal-done" role="status">' + CHECK + esc(S.msg) + '</div>' : '') + body +
+      (S.calls ? '<div class="cal-use' + (S.calls.used >= 20 ? ' warn' : '') + '">Video calls in your call room this month: <b>' + S.calls.used + ' of ' + S.calls.free + ' free</b>.' + (S.calls.used >= S.calls.free ? ' You are at the limit, so calls open on Jitsi\'s own site until next month. Still free.' : S.calls.used >= 20 ? ' Almost at the free limit. After that, calls open on Jitsi\'s own site, still free.' : '') + '</div>' : '') + (S.msg ? '<div class="cal-done" role="status">' + CHECK + esc(S.msg) + '</div>' : '') + body +
       '<p class="cal-note">Holidays are standard dates. Detroit events show their usual timing, so confirm exact dates before you plan around them.</p></div>' + (S.add ? addModal() : '');
     wire(el);
   }
@@ -159,7 +160,7 @@
     return call(null, '?from=' + ymd(r[0]) + '&to=' + ymd(r[1])).then(function (j) {
       var h = []; for (var y = r[0].getFullYear(); y <= r[1].getFullYear(); y++) h = h.concat(holidays(y));
       h = h.filter(function (e) { return e.date >= ymd(r[0]) && e.date <= ymd(r[1]); });
-      S.events = (j.events || []).concat(h); S.loading = false;
+      S.events = (j.events || []).concat(h); S.calls = j.calls || null; S.loading = false;
     }).catch(function (e) { S.err = e.message + '. Sign out and sign back in if this keeps happening.'; S.loading = false; }).then(render);
   }
   function step(dir) {
