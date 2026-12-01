@@ -47,6 +47,7 @@
   var q = new URLSearchParams(location.search);
   var room = q.get('r') || '';
   var when = (q.get('when') || '').slice(0, 80);
+  var first = (q.get('n') || '').replace(/[^\p{L}'-]/gu, '').slice(0, 30);
   var main = document.getElementById('main');
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
   if (!/^NUI-[a-z0-9]{8}$/.test(room)) {
@@ -56,7 +57,7 @@
     document.title = 'Call link not valid';
     return;
   }
-  main.appendChild(el('p', 'when-label', 'Your call with Faren Young'));
+  main.appendChild(el('p', 'when-label', (first ? first + ', you have a call with ' : 'Your call with ') + 'Faren Young of New Urban Influence'));
   main.appendChild(el('h1', '', when || 'Your call is ready'));
   if (when) main.appendChild(el('p', 'tz', 'Detroit time (Eastern)'));
   var a = el('a', 'join', 'Join the call');

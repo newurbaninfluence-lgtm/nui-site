@@ -37,7 +37,7 @@ exports.handler = async (event) => {
 
     let link = m.zoom_link;
     if (!invite.roomFromLink(link)) {
-      link = invite.clientLink(invite.makeRoom(), m.date, m.time);
+      link = invite.clientLink(invite.makeRoom(), m.date, m.time, m.client_name);
       const r = await fetch(`${url}/rest/v1/meetings?id=eq.${id}`, { method: 'PATCH', headers: { ...json, Prefer: 'return=minimal' }, body: JSON.stringify({ zoom_link: link, updated_at: new Date().toISOString() }) });
       if (!r.ok) throw fail(500, 'Could not save the call link');
     }

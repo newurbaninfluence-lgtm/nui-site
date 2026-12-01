@@ -121,7 +121,7 @@ exports.handler = async (event) => {
       };
 
       if (dbRecord.type === 'zoom' || dbRecord.type === 'video') {
-        dbRecord.zoom_link = invite.clientLink(invite.makeRoom(), dbRecord.date, dbRecord.time);
+        dbRecord.zoom_link = invite.clientLink(invite.makeRoom(), dbRecord.date, dbRecord.time, dbRecord.client_name);
       }
 
       // Insert meeting

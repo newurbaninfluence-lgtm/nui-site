@@ -2,6 +2,7 @@
 // scheduled posts, and your own blocked time and reminders.
 // GET ?from=YYYY-MM-DD&to=YYYY-MM-DD → { events: [{ id, date, time, kind, title, note, ref }] }
 // POST { action:'add_event', title, kind:'block'|'reminder', date, time?, note? } | { action:'delete_event', id }
+//      { action:'add_meeting', name, email?, phone?, service?, date, time, type:'video'|'phone' } → { meeting }  (no email goes out here)
 //      { action:'no_show', id } | { action:'send_rebook', id }   (the rebook text only goes when you tap it)
 // Auth: X-Admin-Token.
 const { requireAdmin } = require('./utils/security');
@@ -43,7 +44,7 @@ exports.handler = async (event) => {
       const fIso = `${f}T00:00:00Z`, tIso = `${t}T23:59:59Z`;
       const settle = (p) => p.catch(() => []);
       const [meet, rem, sites, posts, hpost, custom] = await Promise.all([
-        settle(db(`meetings?date=gte.${f}&date=lte.${t}&select=id,client_name,client_phone,date,time,status,type,service,zoom_link&order=date.asc`)),
+        settle(db(`meetings?date=gte.${f}&date=lte.${t}&select=id,client_name,client_phone,client_email,date,time,status,type,service,zoom_link&order=date.asc`)),
         settle(db(`crm_reminders?due_on=gte.${f}&due_on=lte.${t}&done=eq.false&select=id,customer_name,due_on,note`)),
         settle(db(`client_sites?select=id,site_name,client_name,next_due_date,monthly_fee,monthly_rate,list_price,billing_status&next_due_date=gte.${f}&next_due_date=lte.${t}`)),
         settle(db(`scheduled_posts?scheduled_for=gte.${fIso}&scheduled_for=lte.${tIso}&select=id,caption,platform,scheduled_for,status`)),
@@ -51,7 +52,7 @@ exports.handler = async (event) => {
         settle(db(`cal_events?starts_at=gte.${fIso}&starts_at=lte.${tIso}&select=*`)),
       ]);
       const ev = [];
-      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', status: m.status, link: m.zoom_link || '' } }));
+      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', email: m.client_email || '', type: m.type === 'phone' ? 'phone' : 'video', status: m.status, link: m.zoom_link || '' } }));
       rem.forEach((r) => ev.push({ id: r.id, kind: 'followup', date: r.due_on, time: '', title: 'Follow up with ' + (r.customer_name || 'customer'), note: r.note || '' }));
       sites.forEach((s) => { const amt = Number(s.monthly_fee || s.monthly_rate || 0); ev.push({ id: s.id, kind: 'payment', date: s.next_due_date, time: '', title: 'Website payment due: ' + (s.client_name || s.site_name), note: (s.site_name || '') + (amt ? ' · $' + amt : '') }); });
       posts.forEach((p) => { const l = localParts(p.scheduled_for); ev.push({ id: p.id, kind: 'post', date: l.date, time: l.time, title: 'Post to ' + (p.platform || 'social'), note: String(p.caption || '').slice(0, 100) }); });
@@ -70,6 +71,26 @@ exports.handler = async (event) => {
       if (ms == null) throw fail(400, 'Bad time');
       const row = await db('cal_events', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title, kind, starts_at: new Date(ms).toISOString(), all_day: !tm, note: str(b.note, 500) || null }) });
       return ok({ event: row[0] });
+    }
+    if (b.action === 'add_meeting') {
+      const name = str(b.name, 120); if (!name) throw fail(400, 'Add the client name');
+      const email = str(b.email, 200).toLowerCase();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw fail(400, 'That email does not look right');
+      const phone = str(b.phone, 40);
+      if (!DATE.test(str(b.date, 10))) throw fail(400, 'Pick a date');
+      const tm = String(b.time || '').match(/^(\d{1,2}):(\d{2})$/);
+      if (!tm) throw fail(400, 'Pick a time');
+      const h = Number(tm[1]);
+      const time = `${((h + 11) % 12) + 1}:${tm[2]} ${h >= 12 ? 'PM' : 'AM'}`;
+      const type = b.type === 'phone' ? 'phone' : 'zoom';
+      if (type === 'phone' && !phone) throw fail(400, 'A phone call needs her phone number');
+      const taken = await db(`meetings?date=eq.${b.date}&time=eq.${encodeURIComponent(time)}&status=eq.scheduled&select=id`);
+      if (taken.length) throw fail(409, `You already have a call at ${time} that day`);
+      const invite = require('./utils/call-invite');
+      const row = { client_name: name, client_email: email || null, client_phone: phone || null, service: str(b.service, 120) || null, type, date: b.date, time, status: 'scheduled', source: 'manual', created_at: new Date().toISOString() };
+      if (type === 'zoom') row.zoom_link = invite.clientLink(invite.makeRoom(), b.date, time, name);
+      const saved = await db('meetings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+      return ok({ meeting: { id: saved[0].id, name, email, date: b.date, time, type: type === 'zoom' ? 'video' : 'phone', link: row.zoom_link || '' } });
     }
     if (b.action === 'delete_event') {
       if (!UUID.test(String(b.id || ''))) throw fail(400, 'Missing event');

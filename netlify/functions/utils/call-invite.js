@@ -24,9 +24,11 @@ function whenText(date, time) {
 }
 
 // The link the client opens: our branded page, which leads to the private room.
-function clientLink(room, date, time) {
+// Her first name rides along so the page can greet her by name.
+function clientLink(room, date, time, name) {
   const w = whenText(date, time);
-  return `${SITE}/call?r=${encodeURIComponent(room)}${w ? '&when=' + encodeURIComponent(w) : ''}`;
+  const first = String(name || '').trim().split(/\s+/)[0].replace(/[^\p{L}'-]/gu, '').slice(0, 30);
+  return `${SITE}/call?r=${encodeURIComponent(room)}${w ? '&when=' + encodeURIComponent(w) : ''}${first ? '&n=' + encodeURIComponent(first) : ''}`;
 }
 
 // The room link Faren uses himself, straight into the call.
