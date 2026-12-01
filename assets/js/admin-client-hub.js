@@ -126,7 +126,7 @@
       var dates = ps.map(function (x) { return x.paid_on; }).concat(is.map(function (i) { return i.invoiced_on; })).filter(Boolean).sort();
       return {
         id: lc.id, name: lc.name, company: lc.company, email: lc.email, phone: lc.phone, notes: lc.notes || '',
-        aliases: lc.aliases || [], payments: ps, invoices: is,
+        aliases: lc.aliases || [], kind: lc.kind || 'website', payments: ps, invoices: is,
         paid: ps.reduce(function (a, x) { return a + Number(x.amount); }, 0),
         writtenOff: is.reduce(function (a, i) { return a + Number(i.written_off || 0); }, 0),
         first: dates[0] || null, last: ps.map(function (x) { return x.paid_on; }).sort().pop() || null,
@@ -219,6 +219,8 @@
       if (state.filter === 'unbilled' && c.billing.group !== 'unbilled' && c.billing.group !== 'overdue') return false;
       if (state.filter === 'setup' && (!c.sites.length || !needsSetup(c))) return false;
       if (state.filter === 'past' && c.billing.group !== 'past') return false;
+      if (state.filter === 'party' && !(c.ledger && c.ledger.kind === 'party')) return false;
+      if (state.filter === 'web' && c.ledger && c.ledger.kind === 'party') return false;
       if (!q) return true;
       return [c.name, c.business, c.phone, c.email].concat(c.ledger ? c.ledger.aliases : []).concat(c.sites.map(function (s) { return (s.site_name || '') + ' ' + (s.domain || ''); })).join(' ').toLowerCase().indexOf(q) > -1;
     });
@@ -242,7 +244,7 @@
       }).join('') + '</div>' : '') +
       '<div class="ch-card ch-table">' +
       '<div class="ch-tools"><label class="ch-search">' + I.search + '<input id="chSearch" placeholder="Search by name, business, phone or website" value="' + esc(state.search) + '" oninput="NuiClientHub.search(this.value)"></label>' +
-      chip('all', 'All') + chip('paying', 'Paying') + chip('unbilled', 'Not billed') + chip('setup', 'Needs setup') + chip('past', 'Past customers') + '</div>' +
+      chip('all', 'All') + chip('party', 'Party promoters (' + cs.filter(function (c) { return c.ledger && c.ledger.kind === 'party'; }).length + ')') + chip('web', 'Website clients') + chip('paying', 'Paying') + chip('unbilled', 'Not billed') + chip('setup', 'Needs setup') + chip('past', 'Past customers') + '</div>' +
       (rows.length ? '<table><thead><tr><th>Customer</th><th class="ch-hide-m">Websites</th><th>Monthly</th><th>Paid all time</th><th>Billing</th><th class="ch-hide-m">Account setup</th></tr></thead><tbody>' +
         rows.map(function (c) {
           return '<tr onclick="NuiClientHub.openAt(' + state.customers.indexOf(c) + ')">' +

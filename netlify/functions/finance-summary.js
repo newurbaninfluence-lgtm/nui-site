@@ -82,7 +82,7 @@ exports.handler = async (event) => {
     const [payments, expenses, customers, invoices] = await Promise.all([
       readAll(url, key, 'finance_payments', 'paid_on,source,customer,amount,currency,memo,is_personal,name_pending', 'paid_on.desc'),
       readAll(url, key, 'finance_expenses', 'spent_on,vendor,amount,account,category', 'spent_on.desc'),
-      readAll(url, key, 'finance_customers', 'id,name,company,email,phone,address,aliases,notes,source', 'name.asc'),
+      readAll(url, key, 'finance_customers', 'id,name,company,email,phone,address,aliases,notes,source,kind', 'name.asc'),
       readAll(url, key, 'finance_invoices', 'customer,source,invoice_no,invoiced_on,items,total,paid,written_off,status,note', 'invoiced_on.desc'),
     ]);
     return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices }) };
