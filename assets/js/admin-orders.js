@@ -46,10 +46,10 @@ function loadAdminOrdersPanel(searchTerm = '', statusFilter = 'all') {
 
         <!-- Order Stats -->
 <div class="stat-cards" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 32px;">
-<div class="stat-card"><div class="num">${orders.length}</div><div class="lbl">Total Orders</div></div>
+<div class="stat-card"><div class="num" id="ordersTotalNum" data-base="${orders.length}">${orders.length}</div><div class="lbl">Total Orders</div></div>
 <div class="stat-card" style="border-color: #f59e0b;"><div class="num" style="color: #f59e0b;">${unassignedOrders}</div><div class="lbl">Unassigned</div></div>
 <div class="stat-card" style="border-color: var(--blue);"><div class="num" style="color: var(--blue);">${inProgressOrders}</div><div class="lbl">In Progress</div></div>
-<div class="stat-card" style="border-color: var(--green);"><div class="num" style="color: var(--green);">${completedOrders}</div><div class="lbl">Completed</div></div>
+<div class="stat-card" style="border-color: var(--green);"><div class="num" style="color: var(--green);" id="ordersDoneNum" data-base="${completedOrders}">${completedOrders}</div><div class="lbl">Completed</div></div>
 </div>
 
         <!-- Unassigned Alert -->
@@ -70,7 +70,9 @@ function loadAdminOrdersPanel(searchTerm = '', statusFilter = 'all') {
 <div id="ordersListContainer">
             ${filtered.length ? filtered.slice().reverse().map(o => renderOrderCardEnhanced(o, designersList)).join('') : '<p style="color: #888; text-align: center; padding: 40px;">No orders found.</p>'}
 </div>
+<div id="pastJobsContainer"></div>
     `;
+    if (typeof renderPastJobs === 'function') { _mnyStyles(); renderPastJobs(searchTerm, statusFilter); }
 }
 
 // Export orders to CSV

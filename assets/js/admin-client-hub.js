@@ -400,6 +400,11 @@
       window.scrollTo(0, 0);
     },
     openAt(i) { var c = state.customers[i]; if (c) api.open(c.key); },
+    async openByName(name) {
+      var find = function () { return state.customers.find(function (c) { return c.name === name || (c.ledger && c.ledger.name === name); }); };
+      if (!find()) await api.load();
+      var c = find(); if (c) api.open(c.key);
+    },
     backToList() { state.openKey = null; renderList(); },
     streamFilter(k) { state.streamFilter = k; paintRecord(current()); },
     rail(k) { state.rail = k; paintRecord(current()); },

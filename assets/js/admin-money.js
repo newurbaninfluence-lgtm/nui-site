@@ -35,8 +35,56 @@ window.NuiMoney = {
         }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Not saved'); return j.customer; }); });
     },
     // Business money only (personal and foreign-currency rows left out).
-    business: function (d) { return d.payments.filter(function (p) { return !p.is_personal && p.currency === 'USD'; }); }
+    business: function (d) { return d.payments.filter(function (p) { return !p.is_personal && p.currency === 'USD'; }); },
+    // Every finished job on record: old Wave invoices (duplicates left out) plus each
+    // named payment that is not itself paying one of those invoices. Bank payouts
+    // bundle several jobs, so they are not counted as jobs.
+    jobs: function (d) {
+        var out = (d.invoices || []).filter(function (i) { return i.status !== 'duplicate'; }).map(function (i) {
+            var what = (i.items || []).filter(function (it) { return Number(it.amount) > 0; }).map(function (it) { return it.item; }).join(', ');
+            return { date: i.invoiced_on, customer: i.customer, what: what || 'Invoice ' + i.invoice_no, amount: Number(i.total), how: i.source + ' #' + i.invoice_no,
+                     paid: i.status === 'paid' ? 'Paid' : (Number(i.paid) > 0 ? 'Part paid, rest closed out' : 'Closed out') };
+        });
+        this.business(d).forEach(function (p) {
+            if (p.name_pending || /\(bank\)/.test(p.source) || /Wave #\d/.test(p.memo || '')) return;
+            out.push({ date: p.paid_on, customer: p.customer, what: p.memo || 'Payment', amount: Number(p.amount), how: p.source, paid: 'Paid' });
+        });
+        return out.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    }
 };
+
+// ==================== ORDERS: PAST JOBS (DONE) ====================
+var _pastJobsShowAll = false;
+function renderPastJobs(searchTerm, statusFilter) {
+    var box = document.getElementById('pastJobsContainer');
+    if (!box) return;
+    if (statusFilter && statusFilter !== 'all' && statusFilter !== 'delivered') { box.innerHTML = ''; return; }
+    window.NuiMoney.load().then(function (d) {
+        var all = window.NuiMoney.jobs(d);
+        var q = String(searchTerm || '').toLowerCase();
+        var rows = q ? all.filter(function (j) { return (j.customer + ' ' + j.what + ' ' + j.how).toLowerCase().indexOf(q) > -1; }) : all;
+        var shown = _pastJobsShowAll ? rows : rows.slice(0, 40);
+        var bump = function (id, n) { var el = document.getElementById(id); if (el) el.textContent = Number(el.dataset.base || 0) + n; };
+        bump('ordersTotalNum', all.length); bump('ordersDoneNum', all.length);
+        box.innerHTML = '<div class="form-section" style="margin-top:28px"><div class="form-section-title">Past jobs, all done (' + rows.length + ')</div>' +
+            '<p style="margin:-8px 0 16px;font-size:13px;color:rgba(255,255,255,.8)">Every job from your money records since 2015. Tap a name to open the customer.</p>' +
+            '<div class="mny-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Customer</th><th>What</th><th>How</th><th class="mny-n">Amount</th><th>Status</th></tr></thead><tbody>' +
+            (shown.map(function (j) {
+                return '<tr><td style="white-space:nowrap">' + _mnyEsc(j.date) + '</td><td><a style="cursor:pointer;color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px" data-cust="' + _mnyEsc(j.customer) + '">' + _mnyEsc(j.customer) + '</a></td><td>' + _mnyEsc(j.what) + '</td><td>' + _mnyEsc(j.how) + '</td><td class="mny-n">' + _mnyFmt(j.amount) + '</td><td><span class="mny-done">Done</span>' + (j.paid !== 'Paid' ? ' <span class="mny-tag">' + _mnyEsc(j.paid) + '</span>' : '') + '</td></tr>';
+            }).join('') || '<tr><td colspan="6">No past jobs match.</td></tr>') +
+            '</tbody></table></div>' +
+            (rows.length > shown.length ? '<button class="btn-admin secondary" style="margin-top:16px" id="pastJobsMore">Show all ' + rows.length + ' jobs</button>' : '') + '</div>';
+        var more = document.getElementById('pastJobsMore');
+        if (more) more.onclick = function () { _pastJobsShowAll = true; renderPastJobs(searchTerm, statusFilter); };
+        box.querySelectorAll('[data-cust]').forEach(function (a) { a.onclick = function () { openCustomerProfile(a.dataset.cust); }; });
+    }).catch(function () { box.innerHTML = ''; });
+}
+
+// Open one customer's profile in Clients from anywhere in the back office.
+function openCustomerProfile(name) {
+    showAdminPanel('clients');
+    if (window.NuiClientHub && window.NuiClientHub.openByName) window.NuiClientHub.openByName(name);
+}
 
 function _mnyStyles() {
     if (document.getElementById('mnyStyles')) return;
@@ -61,6 +109,7 @@ function _mnyStyles() {
         '.mny-row.on td:first-child{box-shadow:inset 3px 0 0 #ff4444}',
         '.mny-total td{font-weight:800;border-top:1px solid rgba(255,255,255,.12)}',
         '.mny-tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:100px;margin-left:6px;background:rgba(245,158,11,.18);color:#f59e0b}',
+        '.mny-done{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:100px;background:rgba(16,185,129,.18);color:#10b981}',
         '.mny-tag.p{background:rgba(255,255,255,.1);color:inherit}',
         '.mny-note{font-size:13px;margin-top:14px;opacity:.85}',
         '.mny-two{display:grid;grid-template-columns:1fr 1fr;gap:20px}',
@@ -172,43 +221,5 @@ function _mnyRender() {
     el.querySelectorAll('.mny-bar').forEach(function (b) { b.onclick = function () { _mny.year = b.dataset.y; _mny.month = null; _mnyRender(); }; });
     el.querySelectorAll('tr[data-m]').forEach(function (t) {
         t.onclick = function () { var m = Number(t.dataset.m); _mny.month = _mny.month === m ? null : m; _mnyRender(); };
-    });
-}
-
-// ==================== WELCOME DASHBOARD MONEY CARD ====================
-function fillDashboardMoney() {
-    _mnyStyles();
-    var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
-    window.NuiMoney.load().then(function (d) {
-        if (!document.getElementById('dashMoneyAll')) return;
-        var ps = window.NuiMoney.business(d), E = d.expenses;
-        var now = new Date(), Y = String(now.getFullYear()), M = now.getMonth();
-        var ym = Y + '-' + String(M + 1).padStart(2, '0');
-        var inYear = ps.filter(function (p) { return p.paid_on.slice(0, 4) === Y; });
-        var yIn = _mnySum(inYear, function (p) { return p.amount; });
-        var yOut = _mnySum(E.filter(function (e) { return e.spent_on.slice(0, 4) === Y; }), function (e) { return e.amount; });
-        set('dashMoneyMonthLbl', _MNY_MONTHS[M] + ' ' + Y);
-        set('dashMoneyMonth', _mnyFmt(_mnySum(ps.filter(function (p) { return p.paid_on.slice(0, 7) === ym; }), function (p) { return p.amount; })));
-        set('dashMoneyYearLbl', 'Collected in ' + Y);
-        set('dashMoneyYear', _mnyFmt(yIn));
-        set('dashMoneyProfit', _mnyFmt(yIn - yOut));
-        set('dashMoneyAll', _mnyFmt(_mnySum(ps, function (p) { return p.amount; })));
-        var months = _MNY_MONTHS.map(function (m, i) {
-            var k = Y + '-' + String(i + 1).padStart(2, '0');
-            return _mnySum(inYear.filter(function (p) { return p.paid_on.slice(0, 7) === k; }), function (p) { return p.amount; });
-        });
-        var max = Math.max.apply(null, months.concat([1]));
-        var bars = document.getElementById('dashMoneyBars');
-        if (bars) bars.innerHTML = months.map(function (v, i) {
-            return '<div title="' + _MNY_MONTHS[i] + ': ' + _mnyFmt(v) + '" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end">' +
-                '<div style="width:100%;max-width:28px;border-radius:4px 4px 0 0;height:' + Math.max(2, v / max * 46) + 'px;background:' + (i === M ? 'linear-gradient(180deg,#ff4444,#b91c1c)' : 'rgba(255,255,255,.18)') + '"></div>' +
-                '<span style="font-size:10px;font-weight:600;color:rgba(255,255,255,' + (i === M ? '1' : '.7') + ')">' + _MNY_MONTHS[i].charAt(0) + '</span></div>';
-        }).join('');
-        set('dashMoneyNote', 'Business money only. Bills counted so far: software, printing and subscriptions.');
-        var cust = (d.customers || []).length;
-        if (cust) { set('dashClientsNum', cust); set('dashClientsLbl', 'Customers on file'); }
-    }).catch(function () {
-        ['dashMoneyMonth', 'dashMoneyYear', 'dashMoneyProfit', 'dashMoneyAll'].forEach(function (id) { set(id, '—'); });
-        set('dashMoneyNote', 'Could not load your numbers. Sign out and back in to refresh.');
     });
 }
