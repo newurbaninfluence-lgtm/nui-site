@@ -20,6 +20,11 @@ exports.handler = async (event) => {
     return { statusCode: 405, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
   }
 
+  const auth = requireAdmin(event);
+  if (!auth.authorized) {
+    return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: auth.error || 'Not signed in' }) };
+  }
+
   try {
     const { to, message, clientId, contactId, agency_id } = JSON.parse(event.body || '{}');
 

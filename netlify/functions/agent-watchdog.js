@@ -108,6 +108,7 @@ ${rows}
 }
 
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('watchdog')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'agent-watchdog'); if (__dup) return __dup;
   if (!SUPABASE_URL || !SERVICE_KEY) {
     return { statusCode: 500, body: JSON.stringify({ error: 'Missing Supabase config' }) };

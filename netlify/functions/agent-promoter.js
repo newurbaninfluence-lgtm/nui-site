@@ -414,6 +414,7 @@ async function generateCarouselContent(pillar) {
 
 // ── MAIN HANDLER ─────────────────────────────────────────────
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('promoter')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'agent-promoter'); if (__dup) return __dup;
   // ── PAUSED — do not remove this guard until cover bugs are fixed ──
   return { statusCode: 200, headers: CORS, body: JSON.stringify({ paused: true }) };

@@ -1,6 +1,6 @@
 // finance-summary.js — owner-only money + customer-history data for the back office
 // GET  → { payments, expenses, customers, invoices } from the finance_* tables
-// POST → { action: 'update_customer', id, fields: { name?, phone?, email?, notes?, company? } }
+// POST → { action: 'add_payment', paid_on, customer, amount, source, memo }  or  { action: 'update_customer', id, fields: { name?, phone?, email?, notes?, company? } }
 // Auth: X-Admin-Token (same as the rest of the back office). Tables have RLS on and no
 // policies, so only this server-side key can read or write them.
 const { requireAdmin } = require('./utils/security');
@@ -62,6 +62,28 @@ async function updateCustomer(url, key, body) {
   return (await r.json())[0];
 }
 
+
+const SOURCES = ['Cash App', 'Zelle', 'Stripe', 'Cash', 'Check', 'Venmo', 'PayPal', 'GCash', 'Bank', 'Other'];
+
+async function addPayment(url, key, body) {
+  const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) throw Object.assign(new Error('Enter an amount above zero'), { code: 400 });
+  const paid_on = String(body.paid_on || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paid_on)) throw Object.assign(new Error('Pick the date it was paid'), { code: 400 });
+  const customer = String(body.customer || '').trim().slice(0, 200);
+  if (!customer) throw Object.assign(new Error('Pick who paid'), { code: 400 });
+  const source = SOURCES.includes(body.source) ? body.source : 'Other';
+  const row = { paid_on, source, customer, amount: Math.round(amount * 100) / 100, currency: 'USD',
+    memo: body.memo ? String(body.memo).trim().slice(0, 500) : null, is_personal: false, name_pending: false };
+  const r = await fetch(`${url}/rest/v1/finance_payments`, {
+    method: 'POST',
+    headers: { ...dbHeaders(key), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify(row),
+  });
+  if (!r.ok) throw Object.assign(new Error(`Save failed (${r.status})`), { code: 500 });
+  return (await r.json())[0];
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET' && event.httpMethod !== 'POST') return { statusCode: 405, headers: HEADERS, body: '{}' };
   const auth = requireAdmin(event);
@@ -75,6 +97,10 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'POST') {
       let body;
       try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Bad request' }) }; }
+      if (body.action === 'add_payment') {
+        const payment = await addPayment(url, key, body);
+        return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, payment }) };
+      }
       if (body.action !== 'update_customer') return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Unknown action' }) };
       const customer = await updateCustomer(url, key, body);
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, customer }) };

@@ -86,7 +86,7 @@ exports.handler = async (event) => {
           const msg = `Hi ${first_name}! Welcome to New Urban Influence. Your client portal is ready at newurbaninfluence.com — log in with ${email} / ${tempPassword}. Faren will be in touch soon!`;
           await fetch(`${process.env.URL || 'https://newurbaninfluence.com'}/.netlify/functions/send-sms`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.ADMIN_SECRET || '' },
             body: JSON.stringify({ to: phone, message: msg }),
           }).catch(() => {});
         }
@@ -137,7 +137,7 @@ exports.handler = async (event) => {
           if (c?.phone) {
             await fetch(`${process.env.URL || 'https://newurbaninfluence.com'}/.netlify/functions/send-sms`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.ADMIN_SECRET || '' },
               body: JSON.stringify({ to: c.phone, message: `Hi ${c.first_name}! Your project "${title}" has been started. Track progress in your portal at newurbaninfluence.com/#portal` }),
             }).catch(() => {});
           }
@@ -172,7 +172,7 @@ exports.handler = async (event) => {
             const msg = `Hi ${c.first_name}! Update on "${job.title}": ${statusLabels[status]}. ${notes ? `Note: ${notes} ` : ''}View your portal at newurbaninfluence.com/#portal`;
             await fetch(`${process.env.URL || 'https://newurbaninfluence.com'}/.netlify/functions/send-sms`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.ADMIN_SECRET || '' },
               body: JSON.stringify({ to: c.phone, message: msg }),
             }).catch(() => {});
           }
@@ -219,7 +219,7 @@ exports.handler = async (event) => {
             const msg = `Hi ${c.first_name}! Update on "${job.title}": ${update_text} — View your portal at newurbaninfluence.com/#portal`;
             await fetch(`${process.env.URL || 'https://newurbaninfluence.com'}/.netlify/functions/send-sms`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.ADMIN_SECRET || '' },
               body: JSON.stringify({ to: c.phone, message: msg }),
             }).catch(() => {});
           }

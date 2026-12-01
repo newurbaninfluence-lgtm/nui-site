@@ -93,6 +93,7 @@ async function saveDraft(data) {
 }
 
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('creator')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'agent-creator'); if (__dup) return __dup;
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS, body: '' };
   try {

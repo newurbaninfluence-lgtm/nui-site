@@ -84,6 +84,7 @@ async function logRun(data) {
 }
 
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('responder')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'agent-responder'); if (__dup) return __dup;
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS, body: '' };
   if (GMB_TOKEN && GMB_LOC) {

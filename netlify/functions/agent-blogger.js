@@ -160,6 +160,7 @@ async function generateAndSave(topicObj, autoPublish = false) {
 }
 
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('blogger')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'agent-blogger'); if (__dup) return __dup;
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS, body: '' };
   try {

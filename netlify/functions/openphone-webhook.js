@@ -237,6 +237,7 @@ async function handleMessageReceived(obj) {
   // Fire-and-forget — don't let Monty failures block the webhook 200 response
   triggerMontyReply(obj).catch(e => console.warn('[OpenPhone] Monty trigger failed:', e.message));
 
+  await require('./utils/phone-alert').alertOwner('new_text', 'New text from ' + ([contact.first_name, contact.last_name].filter(Boolean).join(' ') || phone) + ': ' + String(obj.body || '').slice(0, 120), phone);
   return { action: 'message_received', contactId: contact.id };
 }
 
@@ -292,6 +293,9 @@ async function handleCallCompleted(obj) {
   if (!wasAnswered && obj.direction === 'incoming') {
     const contactName = [contact.first_name, contact.last_name].filter(Boolean).join(' ') || null;
     triggerMissedCallSMS(phone, contactName).catch(e => console.warn('[OpenPhone] Missed call SMS error:', e.message));
+  }
+  if (!wasAnswered && obj.direction === 'incoming') {
+    await require('./utils/phone-alert').alertOwner('missed_call', 'Missed call from ' + ([contact.first_name, contact.last_name].filter(Boolean).join(' ') || phone), phone);
   }
   return { action: 'call_completed', contactId: contact.id, answered: wasAnswered, duration: durationSec };
 }

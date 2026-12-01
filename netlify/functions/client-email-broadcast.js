@@ -485,6 +485,7 @@ async function markContact(contactId, subject, step = null, isNew = false, bounc
 
 // ── Main handler ──────────────────────────────────────────────────────────
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('email_broadcast')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'client-email-broadcast'); if (__dup) return __dup;
   const isManual = event.httpMethod === 'POST';
 

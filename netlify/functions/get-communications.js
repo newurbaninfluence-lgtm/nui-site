@@ -36,6 +36,9 @@ exports.handler = async (event) => {
   try {
     // --- GET: Return communications ---
     if (event.httpMethod === 'GET') {
+      // GET_LOCK: message history is private
+      const gAuth = requireAdmin(event);
+      if (!gAuth.authorized) return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Not signed in' }) };
       const params = event.queryStringParameters || {};
       const limit = parseInt(params.limit) || 100;
       const clientId = params.clientId;

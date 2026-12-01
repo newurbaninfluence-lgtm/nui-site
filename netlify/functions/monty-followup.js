@@ -89,6 +89,7 @@ async function getDailySmsSent() {
 const DAILY_SMS_CAP = 15;
 
 exports.handler = async function(event) {
+  if (await require('./utils/automation-switch').isPaused('monty_followup')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'monty-followup'); if (__dup) return __dup;
   if (!SUPABASE_URL || !SUPABASE_KEY || !ANTHROPIC_API_KEY) return { statusCode: 200, body: JSON.stringify({ skipped: 'missing env vars' }) };
 

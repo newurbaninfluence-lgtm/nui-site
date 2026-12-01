@@ -41,6 +41,13 @@
 [functions."monty-followup"]
   schedule = "0 13,17,22 * * *"
 
+# Call reminders — texts people who booked a call, 24 hours and 1 hour before (hourly check)
+[functions."booking-reminders"]
+  schedule = "5 * * * *"
+
+[functions."email-campaign-sender"]
+  schedule = "20 14-23 * * *"
+
 # The Promoter — PAUSED (cover bugs being fixed)
 [functions."agent-promoter"]
 

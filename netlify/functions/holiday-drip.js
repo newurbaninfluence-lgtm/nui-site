@@ -322,6 +322,7 @@ function buildHolidayEmail(firstName, holiday, week, printUrl, resolved, holiday
 
 // ==================== MAIN HANDLER ====================
 exports.handler = async (event) => {
+  if (await require('./utils/automation-switch').isPaused('holiday_drip')) { return { statusCode: 200, body: JSON.stringify({ paused: true }) }; }
   const __dup = skipIfDuplicateSchedule(event, 'holiday-drip'); if (__dup) return __dup;
     console.log('🎄 Holiday drip check running...');
     // Resolve brand — holiday drip uses NUI by default (no agency_id on scheduled functions)
