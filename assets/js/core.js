@@ -35,6 +35,7 @@ const PANEL_ACCESS = {
     'proofs': ['admin', 'manager', 'designer'],
     // BILLING
     'payments': ['admin'],
+    'money': ['admin'],
     'invoices': ['admin'],
     'designer-payouts': ['admin'],
     'stripe': ['admin'],

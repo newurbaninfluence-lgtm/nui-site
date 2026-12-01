@@ -145,6 +145,7 @@ function showAdminPanel(panel) {
         'brandguide': loadAdminBrandGuidePanel,
         'delivery': loadAdminDeliveryPanel,
         'payments': loadAdminPaymentsPanel,
+        'money': loadAdminMoneyPanel,
         'invoices': loadAdminInvoicesPanel,
         'payouts': loadAdminPayoutsPanel,
         'stripe': loadAdminStripePanel,
