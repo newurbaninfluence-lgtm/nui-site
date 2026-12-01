@@ -185,6 +185,23 @@
         .or(ors.join(',')).order('created_at', { ascending: false }).limit(200);
       if (!r.error) out = r.data || [];
     }
+    // Past texts from Quo (live pull, nothing stored). If Quo is unreachable the profile still opens.
+    if (p.length === 10) {
+      try {
+        var tok = '';
+        try { tok = localStorage.getItem('nui_admin_token') || ''; } catch (e) {}
+        var q = await fetch('/.netlify/functions/quo-history', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Admin-Token': tok }, body: JSON.stringify({ phone: c.phone }) });
+        if (q.ok) {
+          var seen = {};
+          out.forEach(function (x) { seen[(x.message || '').trim() + '|' + String(x.created_at).slice(0, 16)] = 1; });
+          ((await q.json()).messages || []).forEach(function (m) {
+            if (seen[(m.message || '').trim() + '|' + String(m.created_at).slice(0, 16)]) return;
+            out.push({ id: 'quo-' + m.id, channel: 'sms', direction: m.direction, message: m.message, status: m.status, created_at: m.created_at, metadata: { source: 'quo' } });
+          });
+          out.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+        }
+      } catch (e) { console.warn('Quo history:', e.message); }
+    }
     return out;
   }
 
