@@ -104,7 +104,7 @@ window.NuiInbox = (function () {
     if (pull) {
       try {
         var p = await NuiCrm.pullEmail();
-        S.note = p.ok === false ? 'Email check failed: ' + p.error : (p.saved ? p.saved + ' new email' + (p.saved === 1 ? '' : 's') + ' saved.' : 'No new email.');
+        S.note = p.ok === false ? 'Email check failed: ' + p.error : (p.saved ? p.saved + ' new email' + (p.saved === 1 ? '' : 's') + ' saved.' : 'No new email.') + (p.errors && p.errors.length ? ' ' + p.errors.join(' ') : '');
       } catch (e) { S.note = 'Email check failed: ' + e.message; }
     }
     try {

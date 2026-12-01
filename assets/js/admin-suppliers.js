@@ -79,7 +79,11 @@ window.NuiSuppliers = (function () {
     var btns = '';
     if (s.email) btns += '<a class="ch-btn red" target="_blank" rel="noopener" href="' + gmailUrl(s) + '">' + I.mail + 'Email ' + esc(firstName(s)) + '</a>';
     if (s.order_url) btns += '<a class="ch-btn red" target="_blank" rel="noopener" href="' + esc(s.order_url) + '">' + I.upload + 'Upload an order</a>';
-    if (s.phone) btns += '<a class="ch-btn" href="tel:' + esc(s.phone.replace(/[^\d+]/g, '')) + '">' + I.phone + esc(s.phone) + '</a>';
+    if (s.phone) {
+      var d = s.phone.replace(/\D/g, '');
+      var tel = d.length === 10 ? '+1' + d : (d.length === 11 && d[0] === '1' ? '+' + d : d);
+      btns += '<a class="ch-btn" href="tel:' + esc(tel) + '" title="' + esc(s.phone) + '">' + I.phone + 'Call ' + esc(s.contact_name ? firstName(s) : s.name) + '</a>';
+    }
     btns += '<button class="ch-btn" onclick="NuiSuppliers.editContact(' + s.id + ')">' + I.edit + 'Edit details</button>';
     var missing = [];
     if (!s.email && !s.order_url) missing.push('an email or an upload link');

@@ -191,10 +191,35 @@ exports.handler = async (event) => {
         }
       }
 
+      // Same confirmation by text, from the NUI business line (Quo). Public bookings only.
+      let textSent = false;
+      const digits = String(dbRecord.client_phone || '').replace(/\D/g, '');
+      const e164 = digits.length === 10 ? '+1' + digits : (digits.length === 11 && digits[0] === '1' ? '+' + digits : '');
+      if (dbRecord.source === 'booking_page' && e164 && dbRecord.zoom_link && process.env.OPENPHONE_API_KEY && process.env.OPENPHONE_PHONE_NUMBER) {
+        const first = String(dbRecord.client_name || '').trim().split(/\s+/)[0] || 'there';
+        const sms = `Hi ${first}, you're booked with New Urban Influence on ${invite.whenText(dbRecord.date, dbRecord.time)} (Detroit time). Join the call here: ${dbRecord.zoom_link} Questions? Text or call (248) 487-8747.`;
+        try {
+          const r = await fetch('https://api.openphone.com/v1/messages', {
+            method: 'POST',
+            headers: { Authorization: process.env.OPENPHONE_API_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content: sms, to: [e164], from: process.env.OPENPHONE_PHONE_NUMBER })
+          });
+          if (!r.ok) throw new Error('Quo ' + r.status);
+          textSent = true;
+          await fetch(`${SUPABASE_URL}/rest/v1/communications`, {
+            method: 'POST',
+            headers: { ...headers, 'Prefer': 'return=minimal' },
+            body: JSON.stringify({ channel: 'sms', direction: 'outbound', message: sms, status: 'sent', metadata: { to: e164, kind: 'call_invite', meeting_id: meeting && meeting.id }, created_at: new Date().toISOString() })
+          }).catch(() => {});
+        } catch (smsErr) {
+          console.warn('Booking confirmation text failed:', smsErr.message);
+        }
+      }
+
       return {
         statusCode: 200,
         headers: CORS_HEADERS,
-        body: JSON.stringify({ success: true, meeting, inviteSent })
+        body: JSON.stringify({ success: true, meeting, inviteSent, textSent })
       };
     }
 

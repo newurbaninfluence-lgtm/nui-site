@@ -350,6 +350,7 @@
       '<div class="ch-card ch-prof"><div class="ch-av big">' + esc(initials(c.name)) + '</div><h2>' + esc(c.name) + '</h2><p class="ch-sub">' + esc(c.business) + '</p>' +
       line('Phone', c.phone, '+ Add phone') + line('Email', c.email, '+ Add email') + (c.sites.length ? line('Card on file', c.card ? 'Yes' : '', 'Not yet') : '') + line('Customer since', c.since ? new Date(c.since).getFullYear() : '', '—') +
       (c.ledger && c.ledger.aliases.length ? '<div class="ch-line"><span>Also known as</span><b>' + esc(c.ledger.aliases.join(', ')) + '</b></div>' : '') +
+      (digits(c.phone).length === 10 ? '<a class="ch-btn red wide" href="tel:+1' + digits(c.phone) + '">Call ' + esc(c.name.split(' ')[0]) + '</a>' : '') +
       '<button class="ch-btn wide" onclick="NuiClientHub.editDetails()">Edit details</button></div>' +
       '<div class="ch-card"><div class="ch-mini"><div><small>Texts</small><b>' + texts + '</b></div><div><small>Emails</small><b>' + emails + '</b></div>' + (c.sites.length ? '<div><small>Monthly</small><b>' + money(c.monthly) + '</b></div><div><small>Websites</small><b>' + c.sites.length + '</b></div>' : '<div><small>Paid all time</small><b>' + money(Math.round(paidAll(c))) + '</b></div><div><small>Payments</small><b>' + (c.ledger ? c.ledger.payments.length : 0) + '</b></div>') + '</div></div>' +
       remindersCard(c) +

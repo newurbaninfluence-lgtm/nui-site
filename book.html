@@ -189,7 +189,7 @@
 
   <div class="trust-strip">
     <div class="trust-item">✓ No spam — just your booking confirmation</div>
-    <div class="trust-item">Zoom or phone call — your choice</div>
+    <div class="trust-item">Video or phone call — your choice</div>
     <div class="trust-item">Your info stays private</div>
   </div>
 </div>
@@ -400,15 +400,7 @@ document.getElementById('btnBook').addEventListener('click', async () => {
       })
     }).catch(() => {});
 
-    // Send confirmation SMS via Monty
-    fetch('/.netlify/functions/send-sms', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: phone,
-        message: `Hey ${name.split(' ')[0]}! ✓ You're booked with NUI on ${new Date(selectedDate+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})} at ${selectedTime} EST. We'll send a Zoom link before the call. Questions? Text back or call (248) 487-8747. — NUI Team`
-      })
-    }).catch(() => {});
+    // The confirmation text and email are sent by the server (save-booking) with the call link.
 
     showSuccess(name, selectedDate, selectedTime, service);
 
@@ -440,7 +432,7 @@ function showSuccess(name, dateStr, time, service) {
     <div class="row"><span>Name</span><span>${name}</span></div>
     <div class="row"><span>Date</span><span>${formatted}</span></div>
     <div class="row"><span>Time</span><span>${time} EST</span></div>
-    <div class="row"><span>Format</span><span>Zoom (link sent via SMS)</span></div>
+    <div class="row"><span>Format</span><span>Video call (link sent by text and email)</span></div>
     ${service ? `<div class="row"><span>Service</span><span>${service}</span></div>` : ''}
   `;
   window.scrollTo(0, 0);
