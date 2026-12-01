@@ -140,6 +140,7 @@ function showAdminPanel(panel) {
         'leads': loadAdminLeadsPanel,
         'contacthub': loadAdminContactHubPanel,
         'suppliers': function () { return window.NuiSuppliers && window.NuiSuppliers.load(); },
+        'inbox': function () { return window.NuiInbox && window.NuiInbox.load(true); },
         'submissions': loadAdminSubmissionsPanel,
         'projects': loadAdminProjectsPanel,
         'proofs': loadAdminProofsPanel,

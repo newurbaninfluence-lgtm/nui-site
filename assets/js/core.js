@@ -37,6 +37,7 @@ const PANEL_ACCESS = {
     'payments': ['admin'],
     'money': ['admin'],
     'suppliers': ['admin'],
+    'inbox': ['admin'],
     'invoices': ['admin'],
     'designer-payouts': ['admin'],
     'stripe': ['admin'],

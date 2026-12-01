@@ -179,7 +179,11 @@
     var ors = [];
     var p = digits(c.phone);
     if (p.length === 10) { ors.push('metadata->>to.ilike.*' + p); ors.push('metadata->>from.ilike.*' + p); }
-    if (c.email) ors.push('metadata->>to.ilike."' + c.email.trim().replace(/"/g, '') + '"');
+    if (c.email) {
+      var em = c.email.trim().replace(/"/g, '');
+      ors.push('metadata->>to.ilike."' + em + '"');
+      ors.push('metadata->>from.ilike."' + em + '"');
+    }
     if (ors.length) {
       var r = await db().from('communications').select('id,channel,direction,message,subject,status,created_at,opened_at,metadata')
         .or(ors.join(',')).order('created_at', { ascending: false }).limit(200);
@@ -282,6 +286,7 @@
     var stream = [], invoices = [];
     try {
       var both = await Promise.all([loadStream(c), loadInvoices(c)]);
+      try { var crm = window.NuiCrm ? await window.NuiCrm.get() : null; state.replies = crm ? crm.replies : []; state.reminders = crm ? crm.reminders : []; } catch (e) { state.replies = state.replies || []; state.reminders = state.reminders || []; }
       stream = both[0]; invoices = both[1];
     } catch (e) { console.warn('Client record load:', e.message); }
     if (state.openKey !== c.key) return;
@@ -347,6 +352,7 @@
       (c.ledger && c.ledger.aliases.length ? '<div class="ch-line"><span>Also known as</span><b>' + esc(c.ledger.aliases.join(', ')) + '</b></div>' : '') +
       '<button class="ch-btn wide" onclick="NuiClientHub.editDetails()">Edit details</button></div>' +
       '<div class="ch-card"><div class="ch-mini"><div><small>Texts</small><b>' + texts + '</b></div><div><small>Emails</small><b>' + emails + '</b></div>' + (c.sites.length ? '<div><small>Monthly</small><b>' + money(c.monthly) + '</b></div><div><small>Websites</small><b>' + c.sites.length + '</b></div>' : '<div><small>Paid all time</small><b>' + money(Math.round(paidAll(c))) + '</b></div><div><small>Payments</small><b>' + (c.ledger ? c.ledger.payments.length : 0) + '</b></div>') + '</div></div>' +
+      remindersCard(c) +
       (c.ledger && c.ledger.invoices.length ? '<div class="ch-card"><h3>What they ordered</h3>' + c.ledger.invoices.map(function (i) {
         var items = (i.items || []).filter(function (it) { return Number(it.amount) > 0; }).map(function (it) { return esc(it.item); }).join(', ') || 'Invoice';
         return '<div class="ch-svc"><div><b>' + items + '</b><span>' + esc(i.source + ' #' + i.invoice_no) + ' · ' + shortDate(i.invoiced_on) + (i.note ? ' · ' + esc(i.note) : '') + '</span></div><div class="ch-r"><b>' + money(i.total) + '</b></div></div>';
@@ -364,13 +370,27 @@
       '<div class="ch-compose"><div class="ch-sw"><button id="chModeSms" class="on" onclick="NuiClientHub.mode(\'sms\')">Text</button><button id="chModeEmail" onclick="NuiClientHub.mode(\'email\')">Email</button></div>' +
       '<input id="chSubject" class="ch-input ch-subject" placeholder="Subject" style="display:none">' +
       '<textarea id="chMsg" class="ch-input" placeholder="Write a message to ' + esc(c.name.split(' ')[0]) + '…"></textarea>' +
-      '<div class="ch-bar"><span id="chFromNote">' + (c.phone ? 'Sends from the NUI business line' : 'Add a phone number to text them') + '</span><button class="ch-btn red" id="chSend" onclick="NuiClientHub.send()">Send</button></div></div>' +
+      repliesPicker() + '<div class="ch-bar"><span id="chFromNote">' + (c.phone ? 'Sends from the NUI business line' : 'Add a phone number to text them') + '</span><button class="ch-btn red" id="chSend" onclick="NuiClientHub.send()">Send</button></div></div>' +
       '</div>' +
       // RIGHT — money · notes · sites
       '<div class="ch-card ch-rail"><div class="ch-rtabs">' + rt('money', 'Money') + rt('notes', 'Notes') + rt('sites', 'Sites') + '</div>' + railBody + '</div>' +
       '</div></div>';
     var th = document.getElementById('chThread');
     if (th) th.scrollTop = th.scrollHeight;
+  }
+
+  function repliesPicker() {
+    var r = state.replies || [];
+    if (!r.length) return '';
+    return '<select class="ch-input" id="chReply" onchange="NuiClientHub.useReply(this.value)" aria-label="Saved replies"><option value="">Insert a saved reply…</option>' +
+      r.map(function (x) { return '<option value="' + Number(x.id) + '">' + esc(x.title) + '</option>'; }).join('') + '</select>';
+  }
+  function remindersCard(c) {
+    var mine = (state.reminders || []).filter(function (r) { return r.customer_key === c.key && !r.done; });
+    return '<div class="ch-card"><h3>Follow up</h3>' + (mine.length ? mine.map(function (r) {
+      return '<div class="ch-svc"><div><b>' + esc(shortDate(r.due_on)) + '</b><span>' + esc(r.note || 'Follow up') + '</span></div><div class="ch-r"><button class="ch-btn" onclick="NuiClientHub.finishReminder(' + Number(r.id) + ')">Done</button></div></div>';
+    }).join('') : '<p class="ch-empty">No follow-up set.</p>') +
+      '<button class="ch-btn wide" onclick="NuiClientHub.addReminder()">Set a follow-up</button></div>';
   }
 
   // ---------- modal ----------
@@ -417,6 +437,42 @@
       state.openKey = key; state.streamFilter = 'all'; state.rail = 'money';
       renderRecord(c);
       window.scrollTo(0, 0);
+    },
+    openByKey(key) {
+      if (state.customers.some(function (x) { return x.key === key; })) return api.open(key);
+      return api.load().then(function () { api.open(key); });
+    },
+    async customersList() { if (!state.customers.length) await loadCustomers(); return state.customers; },
+    useReply(id) {
+      var r = (state.replies || []).find(function (x) { return String(x.id) === String(id); });
+      var sel = document.getElementById('chReply'); if (sel) sel.value = '';
+      if (!r) return;
+      var c = current(), box = document.getElementById('chMsg');
+      var text = r.body.replace(/\{name\}/gi, (c.name || '').split(' ')[0]);
+      box.value = box.value ? box.value + '\n' + text : text;
+      box.focus();
+    },
+    addReminder() {
+      var c = current();
+      var d = new Date(Date.now() + 3 * 86400000);
+      var def = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      modal('Follow up with ' + c.name, [
+        { key: 'due', label: 'Remind me on', value: def, type: 'date' },
+        { key: 'note', label: 'What for', value: '', placeholder: 'Ask about the logo proof' }
+      ], async function (v) {
+        var res = await window.NuiCrm.post({ action: 'add_reminder', customer_key: c.key, customer_name: c.name, due_on: v.due, note: v.note });
+        (state.reminders = state.reminders || []).push(res.reminder);
+        paintRecord(c);
+        toast('Follow-up set for ' + shortDate(v.due));
+      });
+    },
+    async finishReminder(id) {
+      try {
+        await window.NuiCrm.post({ action: 'finish_reminder', id: id });
+        (state.reminders || []).forEach(function (r) { if (r.id === id) r.done = true; });
+        paintRecord(current());
+        toast('Follow-up done');
+      } catch (e) { toast('Not saved: ' + e.message, true); }
     },
     openAt(i) { var c = state.customers[i]; if (c) api.open(c.key); },
     async openByName(name) {

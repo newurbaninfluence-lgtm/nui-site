@@ -78,6 +78,7 @@ function loadPortalView() {
 <a onclick="showAdminPanel('leads')" class="admin-nav-link" data-panel="leads"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Leads</a>
 <a onclick="showAdminPanel('contacthub')" class="admin-nav-link" data-panel="contacthub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Contacts</a>
 <a onclick="showAdminPanel('suppliers')" class="admin-nav-link" data-panel="suppliers"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Suppliers</a>
+<a onclick="showAdminPanel('inbox')" class="admin-nav-link" data-panel="inbox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 13l2-8h12l2 8M4 13v6h16v-6M4 13h5l1 2h4l1-2h5"/></svg>Inbox</a>
 </div>
 <div class="admin-nav-group">
 <span class="admin-nav-label">WORK</span>
@@ -134,6 +135,7 @@ function loadPortalView() {
 <div id="adminLeadsPanel" class="admin-panel"></div>
 <div id="adminContacthubPanel" class="admin-panel"></div>
 <div id="adminSuppliersPanel" class="admin-panel"></div>
+<div id="adminInboxPanel" class="admin-panel"></div>
 <div id="adminSubmissionsPanel" class="admin-panel"></div>
 <div id="adminProjectsPanel" class="admin-panel"></div>
 <div id="adminProofsPanel" class="admin-panel"></div>

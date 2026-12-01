@@ -7,7 +7,7 @@
 
 [functions]
   node_bundler = "esbuild"
-  external_node_modules = ["web-push", "nodemailer"]
+  external_node_modules = ["web-push", "nodemailer", "imapflow", "mailparser"]
 
 # OG image function — needs satori + resvg-js
 # Run: npm install satori @resvg/resvg-js
