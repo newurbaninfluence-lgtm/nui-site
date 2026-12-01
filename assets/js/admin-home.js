@@ -3,7 +3,7 @@
 // where the money comes from, and the customer list one tap away.
 // Data: NuiMoney (finance-summary) — real ledger, business money only.
 
-var _home = { q: '' };
+var _home = { q: '', off: 0, sel: null, months: [] };
 
 function _homeStyles() {
     if (document.getElementById('homeStyles')) return;
@@ -29,7 +29,8 @@ function _homeStyles() {
         '.hm-delta.up{background:rgba(47,210,122,.14);color:var(--h-green)}.hm-delta.dn{background:rgba(229,36,43,.16);color:var(--h-red2)}',
         '.hm-legend{display:flex;gap:16px;font-size:13px;color:var(--h-ink2);align-items:center}',
         '.hm-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}',
-        '.hm-chart{margin-top:14px;width:100%;height:auto;display:block;overflow:visible}',
+        '.hm-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}.hm-range{font-size:13px;color:var(--h-ink2);font-weight:600}.hm-nav .hm-link:disabled{opacity:.35;cursor:default}.hm-read{margin-top:10px;font-size:14px;color:var(--h-ink);background:var(--h-raise);border:1px solid var(--h-line);border-radius:10px;padding:9px 12px;min-height:20px}.hm-hit:focus{outline:none}.hm-hit:focus-visible{outline:2px solid var(--h-red2)}',
+        '.hm-chart{margin-top:10px;width:100%;height:auto;display:block;overflow:visible}',
         '.hm-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}',
         '.hm-k{cursor:pointer;text-align:left;font:inherit;color:inherit}',
         '.hm-k .v{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:6px 0 2px;font-variant-numeric:tabular-nums}',
@@ -85,22 +86,67 @@ function _hmSourceGroup(src) {
     return 'Cash and checks';
 }
 
-// 24-month revenue bars with a profit line on top.
+// 12 months at a time (Back / Forward to move through 4 years): revenue bars with a profit line on top.
+// Hover, tap or use the arrow keys on a month to read its numbers above the chart.
+function _hmWindow(all) {
+    var end = all.length - _home.off;
+    return all.slice(Math.max(0, end - 12), end);
+}
+function _hmReadout(m) {
+    if (!m) return 'Tap a month to see its numbers.';
+    var pr = m.inc - m.out;
+    return '<b>' + m.label + '</b> &nbsp; ' + _mnyFmt(m.inc) + ' collected &nbsp;&middot;&nbsp; ' + _mnyFmt(m.out) + ' bills &nbsp;&middot;&nbsp; <span style="color:' + (pr >= 0 ? '#2fd27a' : '#ff5a5f') + '">' + (pr >= 0 ? '' : '-') + _mnyFmt(Math.abs(pr)) + ' ' + (pr >= 0 ? 'profit' : 'loss') + '</span>';
+}
 function _hmTrendSvg(months) {
     var W = 1000, L = 64, top = 16, base = 210, n = months.length, gap = (W - L) / n, bw = gap * 0.58;
     var max = Math.max.apply(null, months.map(function (m) { return m.inc; }).concat([1]));
     var y = function (v) { return base - Math.max(0, v) / max * (base - top); };
     var nowKey = _hmMonthKey(new Date());
     var bars = months.map(function (m, i) {
-        var x = L + i * gap + (gap - bw) / 2, h = base - y(m.inc), on = m.key === nowKey, thisYear = m.key.slice(0, 4) === nowKey.slice(0, 4);
-        return '<rect x="' + x.toFixed(1) + '" y="' + y(m.inc).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(2, h).toFixed(1) + '" rx="5" fill="' + (on ? '#ff5a5f' : thisYear ? '#e5242b' : '#3a3a42') + '"><title>' + m.label + ': ' + _mnyFmt(m.inc) + ' in, ' + _mnyFmt(m.inc - m.out) + ' profit</title></rect>' +
-            '<text x="' + (x + bw / 2).toFixed(1) + '" y="232" text-anchor="middle" font-size="13" font-weight="600" fill="' + (thisYear ? '#f6f6f8' : '#a9a9b2') + '">' + m.short + '</text>' +
-            (m.short === 'J' && m.key.slice(5) === '01' ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="249" text-anchor="middle" font-size="12" font-weight="700" fill="#cfcfd6">' + m.key.slice(0, 4) + '</text>' : '');
+        var x = L + i * gap + (gap - bw) / 2, h = base - y(m.inc), on = m.key === nowKey, thisYear = m.key.slice(0, 4) === nowKey.slice(0, 4), sel = _home.sel === m.key;
+        return '<rect class="hm-bar" data-k="' + m.key + '" x="' + x.toFixed(1) + '" y="' + y(m.inc).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(2, h).toFixed(1) + '" rx="5" fill="' + (sel ? '#ffffff' : on ? '#ff5a5f' : thisYear ? '#e5242b' : '#3a3a42') + '"/>' +
+            '<text x="' + (x + bw / 2).toFixed(1) + '" y="232" text-anchor="middle" font-size="13" font-weight="600" fill="' + (sel ? '#ffffff' : thisYear ? '#f6f6f8' : '#a9a9b2') + '">' + m.label.slice(0, 3) + '</text>' +
+            ((m.key.slice(5) === '01' || i === 0) ? '<text x="' + (x + bw / 2).toFixed(1) + '" y="249" text-anchor="middle" font-size="12" font-weight="700" fill="#cfcfd6">' + m.key.slice(0, 4) + '</text>' : '');
     }).join('');
     var pts = months.map(function (m, i) { return (L + i * gap + gap / 2).toFixed(1) + ',' + y(m.inc - m.out).toFixed(1); }).join(' ');
+    var dots = months.map(function (m, i) { return '<circle cx="' + (L + i * gap + gap / 2).toFixed(1) + '" cy="' + y(m.inc - m.out).toFixed(1) + '" r="' + (_home.sel === m.key ? 6 : 3.5) + '" fill="#2fd27a" stroke="#151518" stroke-width="1.5" pointer-events="none"/>'; }).join('');
+    var hits = months.map(function (m, i) {
+        return '<rect class="hm-hit" data-k="' + m.key + '" x="' + (L + i * gap).toFixed(1) + '" y="0" width="' + gap.toFixed(1) + '" height="252" fill="transparent" tabindex="0" role="button" aria-label="' + m.label + ': ' + _mnyFmt(m.inc) + ' collected, ' + _mnyFmt(m.inc - m.out) + ' profit" style="cursor:pointer"/>';
+    }).join('');
     var grid = [0.5, 1].map(function (f) { var yy = y(max * f); return '<line x1="' + L + '" x2="' + W + '" y1="' + yy + '" y2="' + yy + '" stroke="rgba(255,255,255,.08)"/><text x="' + (L - 10) + '" y="' + (yy + 4) + '" text-anchor="end" font-size="12" fill="#cfcfd6">' + _mnyFmt(max * f) + '</text>'; }).join('') + '<line x1="' + L + '" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="rgba(255,255,255,.12)"/>';
-    return '<svg class="hm-chart" viewBox="0 0 ' + W + ' 252" role="img" aria-label="Money collected each month for the last 24 months, with profit line">' + grid + bars +
-        '<polyline points="' + pts + '" fill="none" stroke="#2fd27a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+    return '<svg class="hm-chart" viewBox="0 0 ' + W + ' 252" role="group" aria-label="Money collected each month, with profit line. Choose a month to read its numbers.">' + grid + bars +
+        '<polyline points="' + pts + '" fill="none" stroke="#2fd27a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>' + dots + hits + '</svg>';
+}
+function _hmChartHtml() {
+    var win = _hmWindow(_home.months), old = _home.off < _home.months.length - 12, nw = _home.off > 0;
+    var cur = win.filter(function (m) { return m.key === _home.sel; })[0];
+    return '<div class="hm-nav"><button class="hm-link" id="hmBack"' + (old ? '' : ' disabled') + '>Back 12 months</button>' +
+        '<span class="hm-range">' + win[0].label + ' to ' + win[win.length - 1].label + '</span>' +
+        '<button class="hm-link" id="hmFwd"' + (nw ? '' : ' disabled') + '>Forward 12 months</button></div>' +
+        '<div class="hm-read" id="hmRead" role="status">' + _hmReadout(cur) + '</div>' + _hmTrendSvg(win);
+}
+function _hmWireChart() {
+    var box = document.getElementById('hmChartBox');
+    if (!box) return;
+    var draw = function () { box.innerHTML = _hmChartHtml(); _hmWireChart(); };
+    var pick = function (k) { _home.sel = k; var m = _home.months.filter(function (x) { return x.key === k; })[0]; var r = document.getElementById('hmRead'); if (r) r.innerHTML = _hmReadout(m); box.querySelectorAll('.hm-bar').forEach(function (b) { b.setAttribute('fill', b.dataset.k === k ? '#ffffff' : b.getAttribute('data-f')); }); };
+    box.querySelectorAll('.hm-bar').forEach(function (b) { b.setAttribute('data-f', b.getAttribute('fill')); });
+    var sel = _home.sel; if (sel) box.querySelectorAll('.hm-bar').forEach(function (b) { if (b.dataset.k === sel) b.setAttribute('data-f', b.dataset.k === _hmMonthKey(new Date()) ? '#ff5a5f' : (b.dataset.k.slice(0, 4) === String(new Date().getFullYear()) ? '#e5242b' : '#3a3a42')); });
+    box.querySelectorAll('.hm-hit').forEach(function (h) {
+        var go = function () { _home.sel = h.dataset.k; draw(); var again = box.querySelector('.hm-hit[data-k="' + h.dataset.k + '"]'); if (again && h._kb) again.focus(); };
+        h.addEventListener('click', go);
+        h.addEventListener('mouseenter', function () { var m = _home.months.filter(function (x) { return x.key === h.dataset.k; })[0]; var r = document.getElementById('hmRead'); if (r) r.innerHTML = _hmReadout(m); });
+        h.addEventListener('mouseleave', function () { var m = _home.months.filter(function (x) { return x.key === _home.sel; })[0]; var r = document.getElementById('hmRead'); if (r) r.innerHTML = _hmReadout(m); });
+        h.addEventListener('keydown', function (e) {
+            var all = [].slice.call(box.querySelectorAll('.hm-hit')), i = all.indexOf(h);
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); h._kb = true; go(); }
+            else if (e.key === 'ArrowRight' && all[i + 1]) { e.preventDefault(); all[i + 1].focus(); }
+            else if (e.key === 'ArrowLeft' && all[i - 1]) { e.preventDefault(); all[i - 1].focus(); }
+        });
+    });
+    var bk = document.getElementById('hmBack'), fw = document.getElementById('hmFwd');
+    if (bk) bk.onclick = function () { if (_home.off < _home.months.length - 12) { _home.off = Math.min(_home.months.length - 12, _home.off + 12); draw(); } };
+    if (fw) fw.onclick = function () { if (_home.off > 0) { _home.off = Math.max(0, _home.off - 12); draw(); } };
 }
 
 function _hmDonut(parts) {
@@ -160,7 +206,7 @@ function _hmRender(d) {
     var avgJob = named.length ? _mnySum(named, function (p) { return p.amount; }) / named.length : 0;
 
     var months = [];
-    for (var i = 23; i >= 0; i--) {
+    for (var i = 47; i >= 0; i--) {
         var dt = new Date(now.getFullYear(), now.getMonth() - i, 1), k = _hmMonthKey(dt);
         months.push({ key: k, short: _MNY_MONTHS[dt.getMonth()].charAt(0), label: _MNY_MONTHS[dt.getMonth()] + ' ' + dt.getFullYear(),
             inc: sumP(function (p) { return p.paid_on.slice(0, 7) === k; }), out: sumE(function (e) { return e.spent_on.slice(0, 7) === k; }) });
@@ -169,7 +215,8 @@ function _hmRender(d) {
     var hero = '<section class="hm-card hm-hero"><div class="hm-hero-top"><div><p class="hm-sub">Collected in ' + Y + '</p><div class="hm-big">' + _mnyFmt(yIn) + '</div>' +
         _hmDelta(_hmPct(yIn, lySame), 'vs this time last year') + '</div>' +
         '<div class="hm-legend"><span><i style="background:#e5242b"></i>Money in</span><span><i style="background:#2fd27a;height:3px;border-radius:2px"></i>Profit</span><button class="hm-link" onclick="showAdminPanel(\'money\')">See every month</button></div></div>' +
-        _hmTrendSvg(months) + '</section>';
+        '<div id="hmChartBox"></div></section>';
+    _home.months = months; if (!_home.sel) _home.sel = thisKey;
 
     var kpi = function (label, value, note, panel, cls) {
         return '<button class="hm-card hm-k" onclick="showAdminPanel(\'' + panel + '\')"><div class="l">' + label + '</div><div class="v"' + (cls ? ' style="color:' + cls + '"' : '') + '>' + value + '</div><div class="n">' + note + '</div></button>';
@@ -213,6 +260,7 @@ function _hmRender(d) {
     body.innerHTML = hero + '<div style="height:18px"></div>' + kpis + '<div style="height:18px"></div>' +
         '<div class="hm-grid">' + clients + '<div style="display:grid;gap:18px;align-content:start">' + src + yearCard + '</div></div>' +
         '<div style="height:18px"></div>' + cal;
+    var cb = document.getElementById('hmChartBox'); if (cb) { cb.innerHTML = _hmChartHtml(); _hmWireChart(); }
     _hmSearch(_home.q);
 }
 

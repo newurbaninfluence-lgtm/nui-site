@@ -1,4 +1,4 @@
-// Money = Overview + Invoices + a real "Record payment" button (writes to finance_payments).
+// Money = Overview (the dashboard) + Every month + Invoices + a real "Record payment" button (writes to finance_payments).
 (function () {
   var SOURCES = ['Cash App', 'Zelle', 'Stripe', 'Cash', 'Check', 'Venmo', 'PayPal', 'GCash', 'Bank', 'Other'];
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -32,7 +32,8 @@
     if (!el || el.querySelector('.mtab-bar')) return;
     var bar = document.createElement('div');
     bar.className = 'mtab-bar';
-    bar.innerHTML = '<button class="mtab' + (active === 'money' ? ' on' : '') + '" data-t="money">Overview</button>' +
+    bar.innerHTML = '<button class="mtab" data-t="dashboard">Overview</button>' +
+      '<button class="mtab' + (active === 'money' ? ' on' : '') + '" data-t="money">Every month</button>' +
       '<button class="mtab' + (active === 'invoices' ? ' on' : '') + '" data-t="invoices">Invoices</button>' +
       '<button class="mtab-go" data-t="rec">Record payment</button>';
     el.insertBefore(bar, el.firstChild);

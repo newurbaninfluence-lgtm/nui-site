@@ -1,13 +1,14 @@
 // leads-board.js — owner-only. Feeds the Leads board.
 // GET  → { cards: [...], found: [...], summary, hidden }   cards are real contacts placed in a stage automatically
-// POST { action: 'set_stage', id, stage }                  stage: new | talking | booked | quote | won | lost | auto
+// POST { action: 'set_stage', id, stage }                  stage: new | talking | booked | quote | won | lost | archived | auto
+// POST { action: 'set_stage_many', ids, stage }            same, for up to 100 cards at once (used by Archive all lost)
 // POST { action: 'found_stage', id, stage }                found leads: found | skip | promote
 // Auth: X-Admin-Token. Moving a card only changes where it shows on the board; it never edits status or sends anything.
 const { requireAdmin } = require('./utils/security');
 
 const HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAGES = ['new', 'talking', 'booked', 'quote', 'won', 'lost'];
+const STAGES = ['new', 'talking', 'booked', 'quote', 'won', 'lost', 'archived'];
 const SHOWN_STATUS = ['new_lead', 'hot_lead', 'contacted', 'qualified', 'client', 'lost'];
 
 function dbHeaders(key) {
@@ -34,6 +35,19 @@ exports.handler = async (event) => {
   try {
     if (event.httpMethod === 'POST') {
       const b = JSON.parse(event.body || '{}');
+      if (b.action === 'set_stage_many') {
+        const ids = Array.isArray(b.ids) ? b.ids.filter((x) => UUID.test(String(x))).slice(0, 100) : [];
+        if (!ids.length) throw fail(400, 'Missing cards');
+        if (b.stage !== 'auto' && !STAGES.includes(b.stage)) throw fail(400, 'Unknown stage');
+        const rows = await db(`crm_contacts?id=in.(${ids.join(',')})&select=id,metadata`);
+        const at = new Date().toISOString();
+        for (const r of rows) {
+          const meta = { ...(r.metadata || {}) };
+          if (b.stage === 'auto') { delete meta.stage; delete meta.stage_at; } else { meta.stage = b.stage; meta.stage_at = at; }
+          await db(`crm_contacts?id=eq.${r.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ metadata: meta }) });
+        }
+        return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, changed: rows.length }) };
+      }
       if (!UUID.test(String(b.id || ''))) throw fail(400, 'Missing card');
       if (b.action === 'set_stage') {
         if (b.stage !== 'auto' && !STAGES.includes(b.stage)) throw fail(400, 'Unknown stage');
