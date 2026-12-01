@@ -15,7 +15,7 @@
 .ch-link{background:none;border:0;color:var(--ch-red);font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;padding:0}
 .ch-card{background:var(--ch-card);border:1px solid var(--ch-line);border-radius:16px;padding:18px}
 .ch-card h3{font-size:16px;font-weight:700;margin:0 0 10px}
-.ch-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.ch-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:18px}
 .ch-stat{background:var(--ch-card);border:1px solid var(--ch-line);border-radius:16px;padding:18px}
 .ch-stat span{display:block;font-size:13px;font-weight:500;color:var(--ch-ink2)}
 .ch-stat b{display:block;font-size:28px;font-weight:700;margin:6px 0 4px}
@@ -144,3 +144,5 @@
 .ch-pays{margin-bottom:18px}
 .ch-pays .ch-inv:first-of-type{border-top:0}
 .ch-pays .ch-amt span{display:block}
+.ch-rh{font-size:13px;font-weight:700;margin:18px 0 6px;color:var(--ch-ink)}
+.ch-note{font-size:13px;line-height:1.5;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--ch-soft);color:var(--ch-ink)}

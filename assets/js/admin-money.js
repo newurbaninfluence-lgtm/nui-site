@@ -10,6 +10,34 @@ function _mnyInY(d, y) { return d.slice(0, 4) === y; }
 function _mnyInM(d, y, m) { return d.slice(0, 7) === y + '-' + String(m + 1).padStart(2, '0'); }
 var _MNY_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+// Shared loader for the ledger — used by Money & Profit, Clients and the dashboard.
+// One request per page load; NuiMoney.reload() refetches after an edit.
+window.NuiMoney = {
+    _p: null,
+    load: function () {
+        if (!this._p) {
+            var token = '';
+            try { token = localStorage.getItem('nui_admin_token') || ''; } catch (e) {}
+            this._p = fetch('/.netlify/functions/finance-summary', { headers: { 'X-Admin-Token': token } })
+                .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not load your numbers'); return j; }); })
+                .catch(function (e) { window.NuiMoney._p = null; throw e; });
+        }
+        return this._p;
+    },
+    reload: function () { this._p = null; _mny.loaded = false; return this.load(); },
+    saveCustomer: function (id, fields) {
+        var token = '';
+        try { token = localStorage.getItem('nui_admin_token') || ''; } catch (e) {}
+        return fetch('/.netlify/functions/finance-summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
+            body: JSON.stringify({ action: 'update_customer', id: id, fields: fields })
+        }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Not saved'); return j.customer; }); });
+    },
+    // Business money only (personal and foreign-currency rows left out).
+    business: function (d) { return d.payments.filter(function (p) { return !p.is_personal && p.currency === 'USD'; }); }
+};
+
 function _mnyStyles() {
     if (document.getElementById('mnyStyles')) return;
     var s = document.createElement('style');
@@ -40,7 +68,7 @@ function _mnyStyles() {
         '#adminMoneyPanel .stat-card .lbl,#adminMoneyPanel .panel-subtitle{color:rgba(255,255,255,.78);font-size:13px}',
         '#adminMoneyPanel .data-table th{color:rgba(255,255,255,.7)}',
         '#adminMoneyPanel .data-table td:first-child{white-space:nowrap}',
-        '@media(max-width:760px){.mny-two{grid-template-columns:1fr}.mny-hero .num{font-size:34px!important}.mny-bars{height:170px;gap:4px}.mny-bar .amt{font-size:10px}.mny-wrap{overflow-x:auto}}'
+        '@media(max-width:760px){.dash-money-grid{grid-template-columns:1fr 1fr!important}.mny-two{grid-template-columns:1fr}.mny-hero .num{font-size:34px!important}.mny-bars{height:170px;gap:4px}.mny-bar .amt{font-size:10px}.mny-wrap{overflow-x:auto}}'
     ].join('\n');
     document.head.appendChild(s);
 }
@@ -51,14 +79,10 @@ function loadAdminMoneyPanel() {
     if (!el) return;
     if (_mny.loaded) { _mnyRender(); return; }
     el.innerHTML = '<div class="panel-header"><h2 class="panel-title">Money &amp; Profit</h2><p class="panel-subtitle">Everything you have collected, year by year and month by month</p></div><div class="form-section mny-msg">Loading your numbers…</div>';
-    var token = '';
-    try { token = localStorage.getItem('nui_admin_token') || ''; } catch (e) {}
-    fetch('/.netlify/functions/finance-summary', { headers: { 'X-Admin-Token': token } })
-        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-        .then(function (res) {
-            if (!res.ok) throw new Error(res.j.error || 'Could not load your numbers');
-            _mny.P = res.j.payments.filter(function (p) { return p.currency === 'USD'; });
-            _mny.E = res.j.expenses;
+    window.NuiMoney.load()
+        .then(function (d) {
+            _mny.P = d.payments.filter(function (p) { return p.currency === 'USD'; });
+            _mny.E = d.expenses;
             _mny.loaded = true;
             var ys = _mnyYears();
             if (ys.indexOf(_mny.year) === -1) _mny.year = ys[ys.length - 1];
@@ -148,5 +172,43 @@ function _mnyRender() {
     el.querySelectorAll('.mny-bar').forEach(function (b) { b.onclick = function () { _mny.year = b.dataset.y; _mny.month = null; _mnyRender(); }; });
     el.querySelectorAll('tr[data-m]').forEach(function (t) {
         t.onclick = function () { var m = Number(t.dataset.m); _mny.month = _mny.month === m ? null : m; _mnyRender(); };
+    });
+}
+
+// ==================== WELCOME DASHBOARD MONEY CARD ====================
+function fillDashboardMoney() {
+    _mnyStyles();
+    var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
+    window.NuiMoney.load().then(function (d) {
+        if (!document.getElementById('dashMoneyAll')) return;
+        var ps = window.NuiMoney.business(d), E = d.expenses;
+        var now = new Date(), Y = String(now.getFullYear()), M = now.getMonth();
+        var ym = Y + '-' + String(M + 1).padStart(2, '0');
+        var inYear = ps.filter(function (p) { return p.paid_on.slice(0, 4) === Y; });
+        var yIn = _mnySum(inYear, function (p) { return p.amount; });
+        var yOut = _mnySum(E.filter(function (e) { return e.spent_on.slice(0, 4) === Y; }), function (e) { return e.amount; });
+        set('dashMoneyMonthLbl', _MNY_MONTHS[M] + ' ' + Y);
+        set('dashMoneyMonth', _mnyFmt(_mnySum(ps.filter(function (p) { return p.paid_on.slice(0, 7) === ym; }), function (p) { return p.amount; })));
+        set('dashMoneyYearLbl', 'Collected in ' + Y);
+        set('dashMoneyYear', _mnyFmt(yIn));
+        set('dashMoneyProfit', _mnyFmt(yIn - yOut));
+        set('dashMoneyAll', _mnyFmt(_mnySum(ps, function (p) { return p.amount; })));
+        var months = _MNY_MONTHS.map(function (m, i) {
+            var k = Y + '-' + String(i + 1).padStart(2, '0');
+            return _mnySum(inYear.filter(function (p) { return p.paid_on.slice(0, 7) === k; }), function (p) { return p.amount; });
+        });
+        var max = Math.max.apply(null, months.concat([1]));
+        var bars = document.getElementById('dashMoneyBars');
+        if (bars) bars.innerHTML = months.map(function (v, i) {
+            return '<div title="' + _MNY_MONTHS[i] + ': ' + _mnyFmt(v) + '" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end">' +
+                '<div style="width:100%;max-width:28px;border-radius:4px 4px 0 0;height:' + Math.max(2, v / max * 46) + 'px;background:' + (i === M ? 'linear-gradient(180deg,#ff4444,#b91c1c)' : 'rgba(255,255,255,.18)') + '"></div>' +
+                '<span style="font-size:10px;font-weight:600;color:rgba(255,255,255,' + (i === M ? '1' : '.7') + ')">' + _MNY_MONTHS[i].charAt(0) + '</span></div>';
+        }).join('');
+        set('dashMoneyNote', 'Business money only. Bills counted so far: software, printing and subscriptions.');
+        var cust = (d.customers || []).length;
+        if (cust) { set('dashClientsNum', cust); set('dashClientsLbl', 'Customers on file'); }
+    }).catch(function () {
+        ['dashMoneyMonth', 'dashMoneyYear', 'dashMoneyProfit', 'dashMoneyAll'].forEach(function (id) { set(id, '—'); });
+        set('dashMoneyNote', 'Could not load your numbers. Sign out and back in to refresh.');
     });
 }

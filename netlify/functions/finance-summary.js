@@ -1,10 +1,12 @@
-// finance-summary.js — owner-only money data for /app/money.html
-// GET  → { payments: [...], expenses: [...] } from finance_payments / finance_expenses
+// finance-summary.js — owner-only money + customer-history data for the back office
+// GET  → { payments, expenses, customers, invoices } from the finance_* tables
+// POST → { action: 'update_customer', id, fields: { name?, phone?, email?, notes?, company? } }
 // Auth: X-Admin-Token (same as the rest of the back office). Tables have RLS on and no
-// policies, so only this server-side key can read them.
+// policies, so only this server-side key can read or write them.
 const { requireAdmin } = require('./utils/security');
 
 const HEADERS = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+const EDITABLE = ['name', 'phone', 'email', 'notes', 'company'];
 
 function dbHeaders(key) {
   const h = { apikey: key };
@@ -25,8 +27,43 @@ async function readAll(url, key, table, cols, order) {
   }
 }
 
+async function updateCustomer(url, key, body) {
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Missing customer id'), { code: 400 });
+  const patch = {};
+  for (const f of EDITABLE) {
+    if (body.fields && Object.prototype.hasOwnProperty.call(body.fields, f)) {
+      const v = body.fields[f] == null ? null : String(body.fields[f]).trim().slice(0, 2000);
+      patch[f] = v === '' ? null : v;
+    }
+  }
+  if ('name' in patch && !patch.name) throw Object.assign(new Error('Name is required'), { code: 400 });
+  if (!Object.keys(patch).length) throw Object.assign(new Error('Nothing to save'), { code: 400 });
+  patch.updated_at = new Date().toISOString();
+
+  const old = await fetch(`${url}/rest/v1/finance_customers?id=eq.${id}&select=name`, { headers: dbHeaders(key) }).then(r => r.json());
+  if (!Array.isArray(old) || !old.length) throw Object.assign(new Error('Customer not found'), { code: 404 });
+  const r = await fetch(`${url}/rest/v1/finance_customers?id=eq.${id}`, {
+    method: 'PATCH',
+    headers: { ...dbHeaders(key), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify(patch),
+  });
+  if (!r.ok) throw Object.assign(new Error(r.status === 409 ? 'Another customer already has that name' : `Save failed (${r.status})`), { code: r.status === 409 ? 409 : 500 });
+  // A rename carries the customer's payment and invoice history with it.
+  if (patch.name && patch.name !== old[0].name) {
+    const enc = encodeURIComponent(old[0].name);
+    await Promise.all(['finance_payments', 'finance_invoices'].map(t =>
+      fetch(`${url}/rest/v1/${t}?customer=eq.${enc}`, {
+        method: 'PATCH',
+        headers: { ...dbHeaders(key), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify({ customer: patch.name }),
+      })));
+  }
+  return (await r.json())[0];
+}
+
 exports.handler = async (event) => {
-  if (event.httpMethod !== 'GET') return { statusCode: 405, headers: HEADERS, body: '{}' };
+  if (event.httpMethod !== 'GET' && event.httpMethod !== 'POST') return { statusCode: 405, headers: HEADERS, body: '{}' };
   const auth = requireAdmin(event);
   if (!auth.authorized) return { statusCode: 401, headers: HEADERS, body: JSON.stringify({ error: auth.error }) };
 
@@ -35,13 +72,23 @@ exports.handler = async (event) => {
   if (!key) return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: 'Database key not set' }) };
 
   try {
-    const [payments, expenses] = await Promise.all([
+    if (event.httpMethod === 'POST') {
+      let body;
+      try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Bad request' }) }; }
+      if (body.action !== 'update_customer') return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Unknown action' }) };
+      const customer = await updateCustomer(url, key, body);
+      return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, customer }) };
+    }
+    const [payments, expenses, customers, invoices] = await Promise.all([
       readAll(url, key, 'finance_payments', 'paid_on,source,customer,amount,currency,memo,is_personal,name_pending', 'paid_on.desc'),
       readAll(url, key, 'finance_expenses', 'spent_on,vendor,amount,account,category', 'spent_on.desc'),
+      readAll(url, key, 'finance_customers', 'id,name,company,email,phone,address,aliases,notes,source', 'name.asc'),
+      readAll(url, key, 'finance_invoices', 'customer,source,invoice_no,invoiced_on,items,total,paid,written_off,status,note', 'invoiced_on.desc'),
     ]);
-    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses }) };
+    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices }) };
   } catch (e) {
     console.error('[finance-summary]', e.message);
-    return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: 'Could not load money data' }) };
+    const code = e.code && e.code < 500 ? e.code : 500;
+    return { statusCode: code, headers: HEADERS, body: JSON.stringify({ error: code < 500 ? e.message : 'Could not load money data' }) };
   }
 };

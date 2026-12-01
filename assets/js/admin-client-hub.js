@@ -5,7 +5,10 @@
 // what they owe, their sites and notes.
 //
 // Source of truth: client_sites (one row per website, grouped into one
-// customer by billing_group, else by client_name). Messages come from the
+// customer by billing_group, else by client_name), plus the money ledger
+// (finance_customers / finance_payments / finance_invoices via NuiMoney) so
+// every past customer — with their payments and old invoices — is here too.
+// Messages come from the
 // communications log (send-sms / send-email / webhooks write there).
 // All reads/writes go through admin-db.js → admin-query (admin token).
 //
@@ -39,7 +42,7 @@
     return dt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   }
   function initials(name) {
-    return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || '?';
+    return String(name || '?').replace(/\(.*?\)/g, ' ').replace(/[^A-Za-z0-9\s]/g, ' ').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || '?';
   }
   function digits(p) { return String(p || '').replace(/\D/g, '').slice(-10); }
   function feeOf(s) {
@@ -110,10 +113,62 @@
     });
   }
 
+  function norm(v) { return String(v || '').toLowerCase().replace(/\(.*?\)/g, ' ').replace(/[^a-z0-9@.]+/g, ' ').trim(); }
+
+  // Join the money ledger onto the website customers; everyone else in the
+  // ledger becomes a past customer with no websites.
+  function mergeLedger(siteCustomers, d) {
+    var pays = {}, invs = {};
+    window.NuiMoney.business(d).filter(function (x) { return !x.name_pending; }).forEach(function (x) { (pays[x.customer] = pays[x.customer] || []).push(x); });
+    (d.invoices || []).forEach(function (i) { (invs[i.customer] = invs[i.customer] || []).push(i); });
+    var ledger = (d.customers || []).map(function (lc) {
+      var ps = pays[lc.name] || [], is = invs[lc.name] || [];
+      var dates = ps.map(function (x) { return x.paid_on; }).concat(is.map(function (i) { return i.invoiced_on; })).filter(Boolean).sort();
+      return {
+        id: lc.id, name: lc.name, company: lc.company, email: lc.email, phone: lc.phone, notes: lc.notes || '',
+        aliases: lc.aliases || [], payments: ps, invoices: is,
+        paid: ps.reduce(function (a, x) { return a + Number(x.amount); }, 0),
+        writtenOff: is.reduce(function (a, i) { return a + Number(i.written_off || 0); }, 0),
+        first: dates[0] || null, last: ps.map(function (x) { return x.paid_on; }).sort().pop() || null,
+        keys: [norm(lc.name)].concat((lc.aliases || []).map(norm)).filter(Boolean)
+      };
+    });
+    var used = {};
+    siteCustomers.forEach(function (c) {
+      var names = [norm(c.name)].concat(c.sites.map(function (s) { return norm(s.site_name); })).filter(Boolean);
+      var em = String(c.email || '').toLowerCase(), ph = digits(c.phone);
+      var lc = ledger.find(function (l) {
+        if (used[l.id]) return false;
+        if (l.keys.some(function (k) { return names.indexOf(k) > -1; })) return true;
+        if (em && String(l.email || '').toLowerCase() === em) return true;
+        return ph.length === 10 && digits(l.phone) === ph;
+      });
+      if (!lc) return;
+      used[lc.id] = 1;
+      c.ledger = lc;
+      c.phone = c.phone || lc.phone; c.email = c.email || lc.email;
+      c.lastPaid = [c.lastPaid, lc.last].filter(Boolean).sort().pop() || null;
+      c.since = [c.since, lc.first].filter(Boolean).sort()[0] || null;
+    });
+    var past = ledger.filter(function (l) { return !used[l.id]; }).map(function (l) {
+      return {
+        key: 'l:' + l.id, name: l.name, sites: [], ledger: l, phone: l.phone, email: l.email, card: false,
+        notes: l.notes, monthly: 0, nextDue: null, lastPaid: l.last, paymentLink: null, since: l.first, owes: 0,
+        business: l.company || (l.aliases.filter(function (a) { return a.indexOf('@') < 0; })[0] || ''),
+        billing: l.writtenOff > 0 ? { label: 'Closed out ' + money(l.writtenOff), cls: 'x', group: 'past' }
+          : { label: l.last ? 'Last paid ' + shortDate(l.last) : 'No payments since 2020', cls: l.last ? 'g' : 'x', group: 'past' }
+      };
+    }).sort(function (a, b) { return (b.ledger.paid - a.ledger.paid) || a.name.localeCompare(b.name); });
+    return siteCustomers.concat(past);
+  }
+  function paidAll(c) { return c.ledger ? c.ledger.paid : 0; }
+
   async function loadCustomers() {
     var res = await db().from('client_sites').select('*').order('created_at', { ascending: true });
     if (res.error) throw new Error(res.error.message);
     state.customers = groupSites(res.data || []);
+    try { state.customers = mergeLedger(state.customers, await window.NuiMoney.load()); }
+    catch (e) { console.warn('Client hub: money ledger not loaded:', e.message); }
     var pr = await db().from('invoices').select('client_name,client_email,total,amount_paid,paid_at,items,type').eq('status', 'paid').not('paid_at', 'is', null).order('paid_at', { ascending: false }).limit(8);
     state.payments = pr.error ? [] : (pr.data || []);
     return state.customers;
@@ -154,15 +209,18 @@
     var q = state.search.toLowerCase();
     var paying = cs.filter(function (c) { return c.billing.group === 'paying'; });
     var unbilled = cs.filter(function (c) { return c.billing.group === 'unbilled' && c.monthly; });
-    var noPhone = cs.filter(function (c) { return !c.phone; });
+    var noPhone = cs.filter(function (c) { return c.sites.length && !c.phone; });
+    var pastCount = cs.filter(function (c) { return c.billing.group === 'past'; }).length;
+    var collected = cs.reduce(function (a, c) { return a + paidAll(c); }, 0);
     var needsSetup = function (c) { return !c.phone || !c.email || !c.card; };
     var siteCount = cs.reduce(function (a, c) { return a + c.sites.length; }, 0);
     var rows = cs.filter(function (c) {
       if (state.filter === 'paying' && c.billing.group !== 'paying') return false;
       if (state.filter === 'unbilled' && c.billing.group !== 'unbilled' && c.billing.group !== 'overdue') return false;
-      if (state.filter === 'setup' && !needsSetup(c)) return false;
+      if (state.filter === 'setup' && (!c.sites.length || !needsSetup(c))) return false;
+      if (state.filter === 'past' && c.billing.group !== 'past') return false;
       if (!q) return true;
-      return [c.name, c.business, c.phone, c.email].concat(c.sites.map(function (s) { return (s.site_name || '') + ' ' + (s.domain || ''); })).join(' ').toLowerCase().indexOf(q) > -1;
+      return [c.name, c.business, c.phone, c.email].concat(c.ledger ? c.ledger.aliases : []).concat(c.sites.map(function (s) { return (s.site_name || '') + ' ' + (s.domain || ''); })).join(' ').toLowerCase().indexOf(q) > -1;
     });
     var chip = function (k, l) { return '<button class="ch-chip' + (state.filter === k ? ' on' : '') + '" onclick="NuiClientHub.setFilter(\'' + k + '\')">' + l + '</button>'; };
     var tag = function (ok, l) { return '<span class="ch-set' + (ok ? '' : ' no') + '">' + l + '</span>'; };
@@ -172,10 +230,11 @@
       '<div class="ch-top"><div><h1 class="ch-h1">Clients</h1><p class="ch-sub">Every customer, their websites, what they pay and how to reach them.</p></div>' +
       '<button class="ch-btn red" onclick="NuiClientHub.addClient()">+ Add client</button></div>' +
       '<div class="ch-stats">' +
-      '<div class="ch-stat"><span>Customers</span><b>' + cs.length + '</b><small>' + siteCount + ' websites</small></div>' +
+      '<div class="ch-stat"><span>Customers</span><b>' + cs.length + '</b><small>' + siteCount + ' websites · ' + pastCount + ' past customers</small></div>' +
+      '<div class="ch-stat"><span>Paid you since 2020</span><b>' + money(Math.round(collected)) + '</b><small>From customers with a name on file</small></div>' +
       '<div class="ch-stat"><span>On billing</span><b>' + paying.length + '</b><small>' + money(paying.reduce(function (a, c) { return a + c.monthly; }, 0)) + ' a month</small></div>' +
       '<div class="ch-stat warn"><span>Not billed yet</span><b>' + money(unbilled.reduce(function (a, c) { return a + c.monthly; }, 0)) + '</b><small>a month · ' + unbilled.length + ' customers</small></div>' +
-      '<div class="ch-stat warn"><span>Missing a phone number</span><b>' + noPhone.length + '</b><small>Can\'t text them yet</small></div>' +
+      '<div class="ch-stat warn"><span>Missing a phone number</span><b>' + noPhone.length + '</b><small>Website customers you can\'t text yet</small></div>' +
       '</div>' +
       ((state.payments || []).length ? '<div class="ch-card ch-pays"><h3>Latest payments</h3>' + state.payments.map(function (p) {
         var what = (p.items && p.items[0] && p.items[0].description) || (p.type === 'subscription' ? 'Monthly payment' : 'Payment');
@@ -183,15 +242,16 @@
       }).join('') + '</div>' : '') +
       '<div class="ch-card ch-table">' +
       '<div class="ch-tools"><label class="ch-search">' + I.search + '<input id="chSearch" placeholder="Search by name, business, phone or website" value="' + esc(state.search) + '" oninput="NuiClientHub.search(this.value)"></label>' +
-      chip('all', 'All') + chip('paying', 'Paying') + chip('unbilled', 'Not billed') + chip('setup', 'Needs setup') + '</div>' +
-      (rows.length ? '<table><thead><tr><th>Customer</th><th class="ch-hide-m">Websites</th><th>Monthly</th><th>Billing</th><th class="ch-hide-m">Account setup</th></tr></thead><tbody>' +
+      chip('all', 'All') + chip('paying', 'Paying') + chip('unbilled', 'Not billed') + chip('setup', 'Needs setup') + chip('past', 'Past customers') + '</div>' +
+      (rows.length ? '<table><thead><tr><th>Customer</th><th class="ch-hide-m">Websites</th><th>Monthly</th><th>Paid all time</th><th>Billing</th><th class="ch-hide-m">Account setup</th></tr></thead><tbody>' +
         rows.map(function (c) {
           return '<tr onclick="NuiClientHub.openAt(' + state.customers.indexOf(c) + ')">' +
             '<td><div class="ch-who"><div class="ch-av">' + esc(initials(c.name)) + '</div><div><b>' + esc(c.name) + '</b><span>' + esc(c.business) + '</span></div></div></td>' +
-            '<td class="ch-hide-m">' + c.sites.map(function (s) { return esc(s.site_name || s.domain || s.site_id); }).join(' · ') + '</td>' +
-            '<td class="ch-money">' + money(c.monthly) + '</td>' +
+            '<td class="ch-hide-m">' + (c.sites.length ? c.sites.map(function (s) { return esc(s.site_name || s.domain || s.site_id); }).join(' · ') : '—') + '</td>' +
+            '<td class="ch-money">' + (c.sites.length ? money(c.monthly) : '—') + '</td>' +
+            '<td class="ch-money">' + (paidAll(c) ? money(Math.round(paidAll(c))) : '—') + '</td>' +
             '<td><span class="ch-pill ' + c.billing.cls + '">' + esc(c.billing.label) + '</span></td>' +
-            '<td class="ch-hide-m"><div class="ch-sets">' + tag(c.phone, 'Phone') + tag(c.email, 'Email') + tag(c.card, 'Card') + '</div></td></tr>';
+            '<td class="ch-hide-m"><div class="ch-sets">' + tag(c.phone, 'Phone') + tag(c.email, 'Email') + (c.sites.length ? tag(c.card, 'Card') : '') + '</div></td></tr>';
         }).join('') + '</tbody></table>'
         : '<p class="ch-empty">No customers match.</p>') +
       '</div></div>';
@@ -230,15 +290,26 @@
     var railBody = '';
     if (state.rail === 'money') {
       railBody =
-        '<div class="ch-bal"><div><small>Owes</small><b class="' + (c.owes ? 'red' : '') + '">' + money(c.owes) + '</b></div><div><small>Next bill</small><b>' + (c.nextDue ? shortDate(c.nextDue) : '—') + '</b></div><div><small>Last paid</small><b>' + (c.lastPaid ? shortDate(c.lastPaid) : '—') + '</b></div></div>' +
+        '<div class="ch-bal"><div><small>Owes</small><b class="' + (c.owes ? 'red' : '') + '">' + money(c.owes) + '</b></div><div><small>' + (c.sites.length ? 'Next bill' : 'Paid all time') + '</small><b>' + (c.sites.length ? (c.nextDue ? shortDate(c.nextDue) : '—') : money(Math.round(paidAll(c)))) + '</b></div><div><small>Last paid</small><b>' + (c.lastPaid ? shortDate(c.lastPaid) : '—') + '</b></div></div>' +
+        (c.ledger && c.ledger.writtenOff ? '<p class="ch-note">' + money(c.ledger.writtenOff) + ' from old invoices was closed out. It is not owed and is not counted as money in.</p>' : '') +
+        (c.ledger && c.ledger.payments.length ? '<h4 class="ch-rh">Every payment · ' + money(Math.round(c.ledger.paid)) + '</h4>' + c.ledger.payments.map(function (x) {
+          return '<div class="ch-inv"><div class="ch-ic g">' + I.check + '</div><div><b>' + esc(x.source) + '</b><span>' + shortDate(x.paid_on) + (x.memo ? ' · ' + esc(x.memo) : '') + '</span></div><div class="ch-amt"><b>' + money(x.amount) + '</b></div></div>';
+        }).join('') : '') +
+        (c.ledger && c.ledger.invoices.length ? '<h4 class="ch-rh">Old invoices</h4>' + c.ledger.invoices.map(function (i) {
+          var lbl = i.status === 'paid' ? 'Paid' : i.status === 'duplicate' ? 'Duplicate, ignore' : 'Closed out ' + money(i.written_off);
+          return '<div class="ch-inv"><div class="ch-ic ' + (i.status === 'paid' ? 'g' : '') + '">' + (i.status === 'paid' ? I.check : I.doc) + '</div><div><b>' + esc(i.source + ' #' + i.invoice_no) + '</b><span>' + shortDate(i.invoiced_on) + ' · ' + lbl + '</span></div><div class="ch-amt"><b>' + money(i.total) + '</b></div></div>';
+        }).join('') : '') +
+        (c._invoices.length || !(c.ledger && (c.ledger.payments.length || c.ledger.invoices.length)) ? '<h4 class="ch-rh">Invoices in this system</h4>' : '') +
         (c._invoices.length ? c._invoices.map(function (i) {
           var paid = i.status === 'paid' || (Number(i.amount_paid) >= Number(i.total) && Number(i.total) > 0);
           return '<div class="ch-inv"><div class="ch-ic ' + (paid ? 'g' : '') + '">' + (paid ? I.check : I.doc) + '</div><div><b>' + esc(i.invoice_number ? 'Invoice ' + i.invoice_number : 'Invoice') + '</b><span>' + (paid ? 'Paid ' + shortDate(i.paid_at || i.created_at) : (i.due_date ? 'Due ' + shortDate(i.due_date) : esc(i.status || 'Draft'))) + '</span></div><div class="ch-amt"><b>' + money(i.total) + '</b></div></div>';
-        }).join('') : '<p class="ch-empty sm">No invoices on file yet.</p>') +
+        }).join('') : (c.ledger && (c.ledger.payments.length || c.ledger.invoices.length) ? '' : '<p class="ch-empty sm">No invoices on file yet.</p>')) +
         (c.paymentLink ? '<button class="ch-btn wide" onclick="NuiClientHub.copyPayLink()">Copy payment link</button>' : '') +
         '<button class="ch-btn red wide" onclick="showAdminPanel(\'invoices\')">New invoice</button>';
     } else if (state.rail === 'notes') {
       railBody = '<textarea id="chNotes" class="ch-input ch-notes" placeholder="Anything to remember about ' + esc(c.name) + '…">' + esc(c.notes) + '</textarea><button class="ch-btn red wide" onclick="NuiClientHub.saveNotes()">Save notes</button>';
+    } else if (!c.sites.length) {
+      railBody = '<p class="ch-empty sm">No websites for ' + esc(c.name) + '.</p><button class="ch-btn wide" onclick="showAdminPanel(\'sites\')">Manage websites</button>';
     } else {
       railBody = c.sites.map(function (s) {
         var url = s.domain ? (/^https?:/.test(s.domain) ? s.domain : 'https://' + s.domain) : '';
@@ -253,16 +324,21 @@
       // LEFT — who they are
       '<div class="ch-col">' +
       '<div class="ch-card ch-prof"><div class="ch-av big">' + esc(initials(c.name)) + '</div><h2>' + esc(c.name) + '</h2><p class="ch-sub">' + esc(c.business) + '</p>' +
-      line('Phone', c.phone, '+ Add phone') + line('Email', c.email, '+ Add email') + line('Card on file', c.card ? 'Yes' : '', 'Not yet') + line('Customer since', c.since ? new Date(c.since).getFullYear() : '', '—') +
+      line('Phone', c.phone, '+ Add phone') + line('Email', c.email, '+ Add email') + (c.sites.length ? line('Card on file', c.card ? 'Yes' : '', 'Not yet') : '') + line('Customer since', c.since ? new Date(c.since).getFullYear() : '', '—') +
+      (c.ledger && c.ledger.aliases.length ? '<div class="ch-line"><span>Also known as</span><b>' + esc(c.ledger.aliases.join(', ')) + '</b></div>' : '') +
       '<button class="ch-btn wide" onclick="NuiClientHub.editDetails()">Edit details</button></div>' +
-      '<div class="ch-card"><div class="ch-mini"><div><small>Texts</small><b>' + texts + '</b></div><div><small>Emails</small><b>' + emails + '</b></div><div><small>Monthly</small><b>' + money(c.monthly) + '</b></div><div><small>Websites</small><b>' + c.sites.length + '</b></div></div></div>' +
-      '<div class="ch-card"><h3>What they pay for</h3>' +
+      '<div class="ch-card"><div class="ch-mini"><div><small>Texts</small><b>' + texts + '</b></div><div><small>Emails</small><b>' + emails + '</b></div>' + (c.sites.length ? '<div><small>Monthly</small><b>' + money(c.monthly) + '</b></div><div><small>Websites</small><b>' + c.sites.length + '</b></div>' : '<div><small>Paid all time</small><b>' + money(Math.round(paidAll(c))) + '</b></div><div><small>Payments</small><b>' + (c.ledger ? c.ledger.payments.length : 0) + '</b></div>') + '</div></div>' +
+      (c.ledger && c.ledger.invoices.length ? '<div class="ch-card"><h3>What they ordered</h3>' + c.ledger.invoices.map(function (i) {
+        var items = (i.items || []).filter(function (it) { return Number(it.amount) > 0; }).map(function (it) { return esc(it.item); }).join(', ') || 'Invoice';
+        return '<div class="ch-svc"><div><b>' + items + '</b><span>' + esc(i.source + ' #' + i.invoice_no) + ' · ' + shortDate(i.invoiced_on) + (i.note ? ' · ' + esc(i.note) : '') + '</span></div><div class="ch-r"><b>' + money(i.total) + '</b></div></div>';
+      }).join('') + '</div>' : '') +
+      (!c.sites.length ? '' : '<div class="ch-card"><h3>What they pay for</h3>' +
       c.sites.map(function (s) {
         var disc = Number(s.discount_amount) || 0;
         return '<div class="ch-svc"><div><b>' + esc(s.site_name || s.site_id) + '</b><span>' + esc(s.plan || 'Website') + (disc ? ' · ' + money(disc) + ' off' : '') + '</span></div><div class="ch-r"><b>' + money(feeOf(s)) + '/mo</b></div></div>';
       }).join('') +
       (c.sites.length > 1 ? '<div class="ch-svc total"><div><b>Total</b><span>' + (c.sites[0].billing_group ? 'One bill for all' : 'Billed separately') + '</span></div><div class="ch-r"><b>' + money(c.monthly) + '/mo</b></div></div>' : '') +
-      '</div></div>' +
+      '</div>') + '</div>' +
       // MIDDLE — one conversation
       '<div class="ch-card ch-stream"><div class="ch-filters">' + sf('all', 'All') + sf('sms', 'Texts') + sf('email', 'Emails') + '</div>' +
       '<div class="ch-thread" id="chThread">' + bubbles + '</div>' +
@@ -366,16 +442,29 @@
         { key: 'email', label: 'Email', value: c.email || '', type: 'email', placeholder: 'name@business.com' }
       ], async function (v) {
         if (!v.name) throw new Error('Name is required');
-        await updateSites(c, { client_name: v.name, contact_phone: v.phone || null, contact_email: v.email || null });
+        if (c.sites.length) {
+          await updateSites(c, { client_name: v.name, contact_phone: v.phone || null, contact_email: v.email || null });
+          if (c.ledger) await window.NuiMoney.saveCustomer(c.ledger.id, { phone: v.phone, email: v.email });
+        } else {
+          await window.NuiMoney.saveCustomer(c.ledger.id, { name: v.name, phone: v.phone, email: v.email });
+        }
         toast('Saved ' + v.name);
+        await window.NuiMoney.reload();
         await loadCustomers();
-        var again = state.customers.find(function (x) { return x.sites.some(function (s) { return s.id === c.sites[0].id; }); });
+        var again = c.sites.length
+          ? state.customers.find(function (x) { return x.sites.some(function (s) { return s.id === c.sites[0].id; }); })
+          : state.customers.find(function (x) { return x.key === c.key; });
         if (again) api.open(again.key); else renderList();
       });
     },
     async saveNotes() {
       var c = current(); var v = document.getElementById('chNotes').value;
       var main = c.sites[0];
+      if (!main) {
+        try { await window.NuiMoney.saveCustomer(c.ledger.id, { notes: v }); c.ledger.notes = v; c.notes = v; toast('Notes saved'); }
+        catch (e) { toast('Not saved: ' + e.message, true); }
+        return;
+      }
       try {
         var r = await db().from('client_sites').update({ notes: v }).eq('id', main.id);
         if (r.error) throw new Error(r.error.message);

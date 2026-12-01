@@ -253,13 +253,10 @@ function loadAdminDashboardPanel() {
     const totalAssets = clients.reduce((sum, c) => sum + (c.assets ? Object.values(c.assets).flat().length : 0), 0);
     const pendingOrders = orders.filter(o => o.status !== 'delivered').length;
     const deliveredOrders = orders.filter(o => o.status === 'delivered').length;
-    const totalRevenue = orders.reduce((sum, o) => sum + (o.estimate || 0), 0);
-    const paidRevenue = orders.filter(o => o.paymentStatus === 'paid').reduce((sum, o) => sum + (o.estimate || 0), 0);
     // Real numbers only — no sample fallbacks.
     const avgReview = siteAnalytics.googleReviews?.avgRating ?? null;
     const reviewCount = siteAnalytics.googleReviews?.count ?? null;
     const visitorTotal = siteAnalytics.visitors?.total ?? null;
-    const outstandingRev = totalRevenue - paidRevenue;
 
     // Recent activity feed
     const recentActivity = [
@@ -334,8 +331,8 @@ function loadAdminDashboardPanel() {
             </div>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2"><path d="M7 17l9.2-9.2M17 17V7H7"/></svg>
         </div>
-        <div style="font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -1px;">${clients.length}</div>
-        <div style="color: rgba(255,255,255,0.4); font-size: 12px; font-weight: 500; margin-top: 2px;">Active Clients</div>
+        <div style="font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -1px;" id="dashClientsNum">${clients.length}</div>
+        <div style="color: rgba(255,255,255,0.8); font-size: 12px; font-weight: 500; margin-top: 2px;" id="dashClientsLbl">Active Clients</div>
     </div>
 
     <!-- Stat: Orders -->
@@ -374,32 +371,37 @@ function loadAdminDashboardPanel() {
         <div style="color: rgba(255,255,255,0.8); font-size: 12px; font-weight: 500; margin-top: 2px;">${visitorTotal != null ? 'Site Visitors' : 'Site Visitors · not connected'}</div>
     </div>
 
-    <!-- Revenue Card (spans 2 cols) -->
-    <div class="dash-card" style="grid-column: span 2;">
+    <!-- Money Card (spans 2 cols) — real ledger numbers, filled by fillDashboardMoney() -->
+    <div class="dash-card" style="grid-column: span 2; cursor: pointer;" onclick="showAdminPanel('money')">
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;">
             <div style="display: flex; align-items: center; gap: 10px;">
                 <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(255,68,68,0.1); display: flex; align-items: center; justify-content: center;">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff4444" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                 </div>
-                <span style="font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.6); text-transform: uppercase; letter-spacing: 1px;">Revenue</span>
+                <span style="font-size: 13px; font-weight: 700; color: rgba(255,255,255,0.85); text-transform: uppercase; letter-spacing: 1px;">Money</span>
             </div>
-            <button onclick="showAdminPanel('payments')" style="padding: 6px 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: rgba(255,255,255,0.5); font-size: 12px; cursor: pointer;">View All</button>
+            <span style="padding: 6px 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: rgba(255,255,255,0.85); font-size: 12px; font-weight: 600;">Money &amp; Profit</span>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
-            <div style="background: rgba(255,255,255,0.03); border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; color: rgba(255,255,255,0.35); font-weight: 500; margin-bottom: 6px;">Total</div>
-                <div style="font-size: 24px; font-weight: 700; color: #fff;">$${totalRevenue.toLocaleString()}</div>
+        <div class="dash-money-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;">
+            <div style="background: rgba(255,255,255,0.03); border-radius: 12px; padding: 14px;">
+                <div style="font-size: 12px; color: rgba(255,255,255,0.75); font-weight: 600; margin-bottom: 6px;" id="dashMoneyMonthLbl">This month</div>
+                <div style="font-size: 22px; font-weight: 800; color: #fff;" id="dashMoneyMonth">…</div>
             </div>
-            <div style="background: rgba(16,185,129,0.06); border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; color: rgba(16,185,129,0.6); font-weight: 500; margin-bottom: 6px;">Collected</div>
-                <div style="font-size: 24px; font-weight: 700; color: #10b981;">$${paidRevenue.toLocaleString()}</div>
+            <div style="background: rgba(255,255,255,0.03); border-radius: 12px; padding: 14px;">
+                <div style="font-size: 12px; color: rgba(255,255,255,0.75); font-weight: 600; margin-bottom: 6px;" id="dashMoneyYearLbl">This year</div>
+                <div style="font-size: 22px; font-weight: 800; color: #fff;" id="dashMoneyYear">…</div>
             </div>
-            <div style="background: rgba(245,158,11,0.06); border-radius: 12px; padding: 16px;">
-                <div style="font-size: 11px; color: rgba(245,158,11,0.6); font-weight: 500; margin-bottom: 6px;">Outstanding</div>
-                <div style="font-size: 24px; font-weight: 700; color: #f59e0b;">$${outstandingRev.toLocaleString()}</div>
+            <div style="background: rgba(16,185,129,0.07); border-radius: 12px; padding: 14px;">
+                <div style="font-size: 12px; color: #10b981; font-weight: 600; margin-bottom: 6px;">Profit this year</div>
+                <div style="font-size: 22px; font-weight: 800; color: #10b981;" id="dashMoneyProfit">…</div>
+            </div>
+            <div style="background: rgba(255,68,68,0.07); border-radius: 12px; padding: 14px;">
+                <div style="font-size: 12px; color: #ff6b6b; font-weight: 600; margin-bottom: 6px;">All time</div>
+                <div style="font-size: 22px; font-weight: 800; color: #ff4444;" id="dashMoneyAll">…</div>
             </div>
         </div>
-        ${totalRevenue > 0 ? `<div style="margin-top: 16px; height: 4px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden;"><div style="height: 100%; width: ${Math.round(paidRevenue/totalRevenue*100)}%; background: linear-gradient(90deg, #10b981, #059669); border-radius: 4px;"></div></div><div style="font-size: 11px; color: rgba(255,255,255,0.3); margin-top: 6px;">${Math.round(paidRevenue/totalRevenue*100)}% collected</div>` : ''}
+        <div id="dashMoneyBars" style="display: flex; align-items: flex-end; gap: 6px; height: 64px; margin-top: 18px;"></div>
+        <div id="dashMoneyNote" style="font-size: 12px; color: rgba(255,255,255,0.75); margin-top: 8px;">Loading your numbers…</div>
     </div>
 
     <!-- Reviews Card -->
@@ -489,6 +491,7 @@ function loadAdminDashboardPanel() {
 
 </div>
     `;
+    if (typeof fillDashboardMoney === 'function') fillDashboardMoney();
 }
 
 function renderDashCalendar() {
