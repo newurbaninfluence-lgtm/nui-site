@@ -181,7 +181,7 @@ function setLeadMeetingOutcome(leadId, outcome) {
             if (matchingMeeting.id || matchingMeeting.serverId) {
                 fetch('/.netlify/functions/save-booking', {
                     method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: { 'Content-Type': 'application/json', 'X-Admin-Token': (function(){try{return localStorage.getItem('nui_admin_token')||'';}catch(e){return '';}})() },
                     body: JSON.stringify({ id: matchingMeeting.id || matchingMeeting.serverId, outcome: outcome })
                 }).catch(err => console.warn('Backend sync skipped:', err));
             }

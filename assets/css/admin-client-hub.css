@@ -146,3 +146,35 @@
 .ch-pays .ch-amt span{display:block}
 .ch-rh{font-size:13px;font-weight:700;margin:18px 0 6px;color:var(--ch-ink)}
 .ch-note{font-size:13px;line-height:1.5;margin:10px 0 0;padding:10px 12px;border-radius:10px;background:var(--ch-soft);color:var(--ch-ink)}
+
+/* Profile layout: long lines wrap inside their column instead of running under the next one */
+.ch-rec{grid-template-columns:minmax(0,290px) minmax(0,1fr) minmax(0,310px)}
+.ch-rec>*{min-width:0}
+.ch-rec .ch-card{overflow-wrap:anywhere}
+@media (max-width:1280px){.ch-rec{grid-template-columns:minmax(0,270px) minmax(0,1fr)}}
+
+/* Suppliers screen (admin-suppliers.js) */
+.sp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px;margin-top:14px;align-items:start}
+.sp-card h3{font-size:20px;margin:0 0 12px}
+.sp-dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;margin:0 0 14px}
+.sp-dl dt{font-weight:600;color:var(--ch-ink)}
+.sp-dl dd{margin:0;color:var(--ch-ink);overflow-wrap:anywhere}
+.sp-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.sp-actions a.ch-btn{text-decoration:none}
+.sp-h{font-size:15px;font-weight:700;margin:6px 0 8px;color:var(--ch-ink)}
+.sp-scroll{overflow-x:auto;margin-bottom:12px;border:1px solid var(--ch-line);border-radius:12px}
+.sp-table{width:100%;border-collapse:collapse;min-width:520px}
+.sp-table th{text-align:left;font-size:13px;font-weight:600;padding:10px 12px;border-bottom:1px solid var(--ch-line);color:var(--ch-ink)}
+.sp-table td{padding:10px 12px;border-bottom:1px solid var(--ch-line);vertical-align:middle;color:var(--ch-ink)}
+.sp-table tr:last-child td{border-bottom:0}
+.sp-cost{font-weight:700;white-space:nowrap}
+.sp-end{text-align:right;white-space:nowrap}
+.sp-table input,.sp-form input{width:100%;border:1px solid var(--ch-line);border-radius:8px;background:var(--ch-card);color:var(--ch-ink);font-family:inherit;font-size:14px;padding:8px 10px}
+.sp-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.ch-f{display:flex;flex-direction:column;gap:4px}
+.ch-f span{font-size:13px;font-weight:600;color:var(--ch-ink)}
+.ch-f.wide{grid-column:1/-1}
+.sp-form .sp-actions{grid-column:1/-1;margin:0}
+.ch-icon{background:none;border:0;color:var(--ch-ink);cursor:pointer;padding:6px;border-radius:8px}
+.ch-icon:hover{background:var(--ch-soft)}
+@media (max-width:640px){.sp-form{grid-template-columns:1fr}.sp-dl{grid-template-columns:1fr}.sp-dl dt{margin-top:6px}}

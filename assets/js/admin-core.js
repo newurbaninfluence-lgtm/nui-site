@@ -139,6 +139,7 @@ function showAdminPanel(panel) {
         'neworder': loadAdminNewOrderPanel,
         'leads': loadAdminLeadsPanel,
         'contacthub': loadAdminContactHubPanel,
+        'suppliers': function () { return window.NuiSuppliers && window.NuiSuppliers.load(); },
         'submissions': loadAdminSubmissionsPanel,
         'projects': loadAdminProjectsPanel,
         'proofs': loadAdminProofsPanel,
@@ -388,7 +389,7 @@ async function loadAdminCalendarPanel() {
     if (!Array.isArray(meetings)) meetings = [];
 
     try {
-        const resp = await fetch('/.netlify/functions/save-booking?date=all');
+        const resp = await fetch('/.netlify/functions/save-booking?date=all', { headers: { 'X-Admin-Token': (function(){try{return localStorage.getItem('nui_admin_token')||'';}catch(e){return '';}})() } });
         if (resp.ok) {
             const data = await resp.json();
             if (Array.isArray(data.meetings)) {
@@ -421,6 +422,8 @@ async function loadAdminCalendarPanel() {
             service: m.service || 'Not specified',
             source: m.source || 'manual',
             outcome: m.outcome || null,
+            callLink: m.callLink || m.zoom_link || '',
+            inviteSent: !!(m.metadata && m.metadata.invite_sent_at),
             status: m.status || 'scheduled',
             color: m.outcome === 'completed' ? '#10b981' : m.outcome === 'missed' ? '#ef4444' : m.outcome === 'rebook' ? '#f59e0b' : '#3b82f6'
         })),
@@ -550,6 +553,10 @@ ${e.phone && e.email ? ' · ' : ''}
 ${e.email ? `✉️ <a href="mailto:${e.email}" style="color: #60a5fa; text-decoration: none;">${e.email}</a>` : ''}
 </div>` : ''}
 ${e.type === 'meeting' && e.meetingId ? `<div style="display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--admin-border);">
+<button class="btn-admin primary" onclick="NuiVideo.join('${e.meetingId}', '${(e.callLink || '').replace(/'/g, '')}')" style="flex: 1; padding: 8px; font-size: 12px;">Join call</button>
+<button class="btn-admin" onclick="NuiVideo.invite('${e.meetingId}')" style="flex: 1; padding: 8px; font-size: 12px;" ${e.email ? '' : 'disabled title="Add the client email first"'}>${e.inviteSent ? 'Email sent. Send again' : 'Email client'}</button>
+</div>` : ''}
+${e.type === 'meeting' && e.meetingId ? `<div style="display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--admin-border);">
 <button onclick="setMeetingOutcome('${e.meetingId}', 'completed')" style="flex: 1; padding: 6px; font-size: 11px; border: 1px solid ${e.outcome === 'completed' ? '#10b981' : 'var(--admin-border)'}; background: ${e.outcome === 'completed' ? 'rgba(16,185,129,0.2)' : 'transparent'}; color: ${e.outcome === 'completed' ? '#10b981' : 'var(--admin-text-muted)'}; border-radius: 6px; cursor: pointer;">✅ Good</button>
 <button onclick="setMeetingOutcome('${e.meetingId}', 'missed')" style="flex: 1; padding: 6px; font-size: 11px; border: 1px solid ${e.outcome === 'missed' ? '#ef4444' : 'var(--admin-border)'}; background: ${e.outcome === 'missed' ? 'rgba(239,68,68,0.2)' : 'transparent'}; color: ${e.outcome === 'missed' ? '#ef4444' : 'var(--admin-text-muted)'}; border-radius: 6px; cursor: pointer;">❌ Missed</button>
 <button onclick="setMeetingOutcome('${e.meetingId}', 'rebook')" style="flex: 1; padding: 6px; font-size: 11px; border: 1px solid ${e.outcome === 'rebook' ? '#f59e0b' : 'var(--admin-border)'}; background: ${e.outcome === 'rebook' ? 'rgba(245,158,11,0.2)' : 'transparent'}; color: ${e.outcome === 'rebook' ? '#f59e0b' : 'var(--admin-text-muted)'}; border-radius: 6px; cursor: pointer;">🔄 Rebook</button>
@@ -590,7 +597,7 @@ async function setMeetingOutcome(meetingId, outcome) {
     try {
         const resp = await fetch('/.netlify/functions/save-booking', {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Token': (function(){try{return localStorage.getItem('nui_admin_token')||'';}catch(e){return '';}})() },
             body: JSON.stringify({ id: meetingId, outcome: outcome })
         });
         const data = await resp.json();

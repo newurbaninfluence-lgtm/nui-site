@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Your call with New Urban Influence</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/assets/fonts/fonts.css">
+<style>
+  :root { --black:#000; --white:#fff; --red:#D90429; --gold:#C9A227; --line:rgba(255,255,255,.22); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--black); color:var(--white); }
+  body { font-family:'Inter','Inter Tight',-apple-system,'Segoe UI',sans-serif; font-size:17px; line-height:1.5; min-height:100vh; display:flex; flex-direction:column; }
+  header, main, footer { width:100%; max-width:980px; margin:0 auto; padding-left:24px; padding-right:24px; }
+  header { padding-top:28px; padding-bottom:20px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); }
+  header img { width:34px; height:34px; border-radius:8px; }
+  header span { font-weight:700; font-size:18px; letter-spacing:.01em; }
+  main { flex:1; padding-top:64px; padding-bottom:48px; }
+  .when-label { margin:0 0 10px; font-weight:600; color:var(--gold); font-size:18px; }
+  h1 { font-family:'Anton','Bebas Neue',Impact,sans-serif; font-weight:400; font-size:clamp(46px,9vw,104px); line-height:1.02; margin:0 0 8px; text-transform:uppercase; letter-spacing:.005em; overflow-wrap:anywhere; }
+  .tz { margin:0 0 36px; font-size:18px; color:var(--white); }
+  .join { display:inline-flex; align-items:center; justify-content:center; background:var(--red); color:var(--white); text-decoration:none; font-weight:700; font-size:20px; padding:18px 36px; border-radius:12px; border:2px solid var(--red); }
+  .join:hover, .join:focus-visible { background:var(--white); color:var(--black); border-color:var(--white); outline:none; }
+  .steps { margin:56px 0 0; padding:0; list-style:none; display:grid; gap:0; max-width:640px; border-top:1px solid var(--line); }
+  .steps li { padding:16px 0; border-bottom:1px solid var(--line); font-size:17px; }
+  .steps b { color:var(--white); font-weight:700; }
+  .bad { max-width:560px; }
+  .bad h1 { font-size:clamp(40px,7vw,72px); }
+  footer { padding-top:20px; padding-bottom:32px; border-top:1px solid var(--line); font-size:16px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+  footer a { color:var(--white); font-weight:600; }
+  @media (max-width:520px) { main { padding-top:40px; } .join { width:100%; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="/icons/icon-192.png" alt="" width="34" height="34">
+  <span>New Urban Influence</span>
+</header>
+<main id="main"></main>
+<footer>
+  <span>Designing Culture. Building Influence.</span>
+  <span>Trouble joining? Text <a href="sms:+12484878747">(248) 487-8747</a></span>
+</footer>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var room = q.get('r') || '';
+  var when = (q.get('when') || '').slice(0, 80);
+  var main = document.getElementById('main');
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+  if (!/^NUI-[a-z0-9]{8}$/.test(room)) {
+    main.className = 'bad';
+    main.appendChild(el('h1', '', 'This link is not valid'));
+    main.appendChild(el('p', '', 'Text us at (248) 487-8747 and we will send you a new one.'));
+    document.title = 'Call link not valid';
+    return;
+  }
+  main.appendChild(el('p', 'when-label', 'Your call with Faren Young'));
+  main.appendChild(el('h1', '', when || 'Your call is ready'));
+  if (when) main.appendChild(el('p', 'tz', 'Detroit time (Eastern)'));
+  var a = el('a', 'join', 'Join the call');
+  a.href = 'https://meet.jit.si/' + room;
+  a.rel = 'noopener';
+  main.appendChild(a);
+  var ol = el('ul', 'steps');
+  [['Open this page at your call time.', 'It works on a phone or a computer. No account and no download.'],
+   ['Press Join the call.', 'Say yes when your browser asks to use the camera and microphone.'],
+   ['Wait if you are early.', 'You will be in the room until Faren joins.']].forEach(function (s) {
+    var li = el('li'); var b = el('b', '', s[0]); li.appendChild(b); li.appendChild(document.createTextNode(' ' + s[1])); ol.appendChild(li);
+  });
+  main.appendChild(ol);
+})();
+</script>
+</body>
+</html>

@@ -74,6 +74,12 @@
   to = "/book.html"
   status = 200
 
+# Branded page clients open to join a video call
+[[redirects]]
+  from = "/call"
+  to = "/call.html"
+  status = 200
+
 # Legal pages — required for Meta App Review
 [[redirects]]
   from = "/privacy-policy"

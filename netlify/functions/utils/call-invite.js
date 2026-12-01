@@ -1,0 +1,72 @@
+// utils/call-invite.js — the booking email a client gets for a video call, and the room link behind it.
+// Used by save-booking (client booked on the public page) and send-call-invite (Faren taps Send).
+const crypto = require('crypto');
+const SITE = 'https://newurbaninfluence.com';
+
+function makeRoom() {
+  const b = crypto.randomBytes(8);
+  let s = '';
+  for (const x of b) s += (x % 36).toString(36);
+  return 'NUI-' + s;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// "Thursday, Dec 3 at 2:00 PM" from a YYYY-MM-DD date and a time string.
+function whenText(date, time) {
+  if (!date) return '';
+  const d = new Date(String(date).slice(0, 10) + 'T12:00:00Z');
+  if (isNaN(d)) return '';
+  const day = d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return time ? `${day} at ${time}` : day;
+}
+
+// The link the client opens: our branded page, which leads to the private room.
+function clientLink(room, date, time) {
+  const w = whenText(date, time);
+  return `${SITE}/call?r=${encodeURIComponent(room)}${w ? '&when=' + encodeURIComponent(w) : ''}`;
+}
+
+// The room link Faren uses himself, straight into the call.
+function hostLink(room) { return `https://meet.jit.si/${room}`; }
+
+function roomFromLink(link) {
+  const m = /[?&]r=(NUI-[a-z0-9]{8})/.exec(String(link || ''));
+  return m ? m[1] : null;
+}
+
+function build({ name, date, time, callUrl, brand }) {
+  const first = String(name || '').trim().split(/\s+/)[0] || 'there';
+  const when = whenText(date, time);
+  const logo = (brand && brand.logo_url) || `${SITE}/logo-nav-cropped.png`;
+  const phone = (brand && brand.company_phone) || '(248) 487-8747';
+  const subject = when ? `Your call with New Urban Influence: ${when}` : 'Your call with New Urban Influence';
+  const text = [
+    `Hi ${first},`, '',
+    when ? `Your call with Faren Young is booked for ${when} (Detroit time, Eastern).` : 'Your call with Faren Young is booked.', '',
+    `Join here at your call time: ${callUrl}`, '',
+    'It works on a phone or a computer. No account and no download. If you are early, wait in the room until Faren joins.', '',
+    `Need to change the time? Text ${phone}.`, '', 'New Urban Influence'
+  ].join('\n');
+  const html = `<!doctype html><html><body style="margin:0;background:#ffffff;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff;"><tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;width:100%;font-family:Arial,Helvetica,sans-serif;color:#111111;">
+<tr><td style="background:#000000;padding:20px 24px;border-radius:12px 12px 0 0;"><img src="${esc(logo)}" alt="New Urban Influence" height="34" style="display:block;height:34px;"></td></tr>
+<tr><td style="border:1px solid #dddddd;border-top:0;border-radius:0 0 12px 12px;padding:28px 24px;">
+<p style="margin:0 0 16px;font-size:17px;">Hi ${esc(first)},</p>
+<p style="margin:0 0 6px;font-size:17px;">Your call with Faren Young is booked for:</p>
+<p style="margin:0 0 4px;font-size:24px;font-weight:700;">${esc(when || 'the time we agreed on')}</p>
+<p style="margin:0 0 24px;font-size:15px;">Detroit time (Eastern)</p>
+<p style="margin:0 0 24px;"><a href="${esc(callUrl)}" style="display:inline-block;background:#D90429;color:#ffffff;text-decoration:none;font-weight:700;font-size:18px;padding:14px 28px;border-radius:10px;">Join the call</a></p>
+<p style="margin:0 0 12px;font-size:16px;">Open that button at your call time. It works on a phone or a computer, with no account and no download. If you are early, wait in the room until Faren joins.</p>
+<p style="margin:0 0 20px;font-size:16px;">If the button does not work, copy this link: <br><a href="${esc(callUrl)}" style="color:#111111;word-break:break-all;">${esc(callUrl)}</a></p>
+<p style="margin:0;font-size:16px;">Need to change the time? Text ${esc(phone)}.</p>
+</td></tr>
+<tr><td style="padding:14px 4px;font-size:13px;color:#444444;">New Urban Influence. Designing Culture. Building Influence.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+
+module.exports = { makeRoom, whenText, clientLink, hostLink, roomFromLink, build, SITE };

@@ -4,9 +4,13 @@
 // POST { ...meetingData } → creates booking, returns { meeting }
 // Env vars: SUPABASE_URL, SUPABASE_SERVICE_KEY
 
+const { requireAdmin } = require('./utils/security');
+const { getBrand, getTransporter, getFromAddress } = require('./utils/agency-brand');
+const invite = require('./utils/call-invite');
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Admin-Token',
   'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS'
 };
 
@@ -36,14 +40,22 @@ exports.handler = async (event) => {
     // --- GET: Return bookings (all or by date) ---
     if (event.httpMethod === 'GET') {
       const params = event.queryStringParameters || {};
-      const dateFilter = params.date && params.date !== 'all' ? `&date=eq.${params.date}` : '';
+      const wantsAll = !params.date || params.date === 'all';
+      if (wantsAll) {
+        const auth = requireAdmin(event);
+        if (!auth.authorized) return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: auth.error }) };
+      } else if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date)) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Bad date' }) };
+      }
+      const dateFilter = !wantsAll ? `&date=eq.${params.date}` : '';
       const resp = await fetch(
         `${SUPABASE_URL}/rest/v1/meetings?select=*&order=date.asc,time.asc${dateFilter}`,
         { headers }
       );
       const rows = await resp.json();
       // Map snake_case DB → camelCase for the portal
-      const meetings = Array.isArray(rows) ? rows.map(m => ({
+      // Public callers (the booking page) only learn which times are taken, never who booked.
+      const meetings = Array.isArray(rows) && !wantsAll ? rows.map(m => ({ date: m.date, time: m.time, status: m.status })) : Array.isArray(rows) ? rows.map(m => ({
         id:          m.id,
         clientId:    m.client_id,
         clientName:  m.client_name,
@@ -57,6 +69,7 @@ exports.handler = async (event) => {
         source:      m.source,
         outcome:     m.outcome,
         notes:       m.notes,
+        callLink:    m.zoom_link,
         createdAt:   m.created_at
       })) : [];
       return {
@@ -107,6 +120,10 @@ exports.handler = async (event) => {
         created_at:   new Date().toISOString()
       };
 
+      if (dbRecord.type === 'zoom' || dbRecord.type === 'video') {
+        dbRecord.zoom_link = invite.clientLink(invite.makeRoom(), dbRecord.date, dbRecord.time);
+      }
+
       // Insert meeting
       const resp = await fetch(`${SUPABASE_URL}/rest/v1/meetings`, {
         method: 'POST',
@@ -155,15 +172,36 @@ exports.handler = async (event) => {
         }
       }
 
+      // A client who booked themselves on the public page gets their confirmation right away.
+      // Calls Faren books by hand wait for him to preview and tap Send in the calendar.
+      let inviteSent = false;
+      if (dbRecord.source === 'booking_page' && dbRecord.client_email && dbRecord.zoom_link) {
+        try {
+          const brand = await getBrand(null);
+          const mail = invite.build({ name: dbRecord.client_name, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link, brand });
+          await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: dbRecord.client_email, subject: mail.subject, html: mail.html, text: mail.text });
+          inviteSent = true;
+          await fetch(`${SUPABASE_URL}/rest/v1/communications`, {
+            method: 'POST',
+            headers: { ...headers, 'Prefer': 'return=minimal' },
+            body: JSON.stringify({ channel: 'email', direction: 'outbound', subject: mail.subject, message: mail.text, metadata: { to: dbRecord.client_email, kind: 'call_invite', meeting_id: meeting && meeting.id }, created_at: new Date().toISOString() })
+          }).catch(() => {});
+        } catch (mailErr) {
+          console.warn('Booking confirmation email failed:', mailErr.message);
+        }
+      }
+
       return {
         statusCode: 200,
         headers: CORS_HEADERS,
-        body: JSON.stringify({ success: true, meeting })
+        body: JSON.stringify({ success: true, meeting, inviteSent })
       };
     }
 
     // --- PATCH: Update meeting (outcome, status) ---
     if (event.httpMethod === 'PATCH') {
+      const auth = requireAdmin(event);
+      if (!auth.authorized) return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: auth.error }) };
       const updateData = JSON.parse(event.body || '{}');
       const meetingId = updateData.id;
       if (!meetingId) {
@@ -171,7 +209,10 @@ exports.handler = async (event) => {
       }
 
       // Only allow updating specific fields
-      const allowedFields = ['outcome', 'status', 'notes'];
+      const allowedFields = ['outcome', 'status', 'notes', 'zoom_link'];
+      if (updateData.zoom_link !== undefined && !invite.roomFromLink(updateData.zoom_link)) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Not a valid call link' }) };
+      }
       const patch = {};
       for (const key of allowedFields) {
         if (updateData[key] !== undefined) patch[key] = updateData[key];
