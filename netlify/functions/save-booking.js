@@ -83,6 +83,15 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'POST') {
       const meetingData = JSON.parse(event.body || '{}');
 
+      // Public bookings: calls start at 10 AM or later, and stay 30 minutes apart (15-minute call + 15-minute gap).
+      if (meetingData.source === 'booking_page' && meetingData.date && meetingData.time) {
+        if (invite.tooEarly(meetingData.time)) return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Calls start at 10:00 AM Detroit time.' }) };
+        const dayResp = await fetch(`${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&status=eq.scheduled&select=time`, { headers });
+        const day = await dayResp.json();
+        if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), meetingData.time)) {
+          return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Time slot conflict', message: `The ${meetingData.time} slot on ${meetingData.date} is already booked.` }) };
+        }
+      }
       // Check for time slot conflict
       if (meetingData.date && meetingData.time) {
         const conflictResp = await fetch(
@@ -178,8 +187,10 @@ exports.handler = async (event) => {
       if (dbRecord.source === 'booking_page' && dbRecord.client_email && dbRecord.zoom_link) {
         try {
           const brand = await getBrand(null);
-          const mail = invite.build({ name: dbRecord.client_name, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link, brand });
-          await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: dbRecord.client_email, subject: mail.subject, html: mail.html, text: mail.text });
+          const manageUrl = invite.manageLink(meeting && meeting.id);
+          const mail = invite.build({ name: dbRecord.client_name, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link, brand, manageUrl });
+          const cal = invite.ics({ id: meeting && meeting.id, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link });
+          await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: dbRecord.client_email, subject: mail.subject, html: mail.html, text: mail.text, attachments: cal ? [cal] : [] });
           inviteSent = true;
           await fetch(`${SUPABASE_URL}/rest/v1/communications`, {
             method: 'POST',
@@ -197,7 +208,7 @@ exports.handler = async (event) => {
       const e164 = digits.length === 10 ? '+1' + digits : (digits.length === 11 && digits[0] === '1' ? '+' + digits : '');
       if (dbRecord.source === 'booking_page' && e164 && dbRecord.zoom_link && process.env.OPENPHONE_API_KEY && process.env.OPENPHONE_PHONE_NUMBER) {
         const first = String(dbRecord.client_name || '').trim().split(/\s+/)[0] || 'there';
-        const sms = `Hi ${first}, you're booked with New Urban Influence on ${invite.whenText(dbRecord.date, dbRecord.time)} (Detroit time). Join the call here: ${dbRecord.zoom_link} Questions? Text or call (248) 487-8747.`;
+        const sms = `Hi ${first}, you're booked with New Urban Influence on ${invite.whenText(dbRecord.date, dbRecord.time)} (Detroit time). Join the call here: ${dbRecord.zoom_link}${invite.manageLink(meeting && meeting.id) ? ' Change or cancel: ' + invite.manageLink(meeting && meeting.id) : ''} Questions? Text or call (248) 487-8747.`;
         try {
           const r = await fetch('https://api.openphone.com/v1/messages', {
             method: 'POST',

@@ -138,7 +138,7 @@
       </div>
       <div class="cal-grid" id="calGrid"></div>
       <div style="margin-top:20px;">
-        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Available Times (EST)</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Available Times (Detroit time)</div><div id="tzNote" style="font-size:13px;color:var(--text);margin:-4px 0 10px;"></div>
         <div id="slotsContainer"><div class="no-date-msg">← Select a date first</div></div>
       </div>
     </div>
@@ -177,6 +177,10 @@
         <input type="text" class="form-input" id="clientBusiness" placeholder="Your business name">
       </div>
       <div class="form-group">
+        <label class="form-label">What is the biggest thing slowing your business down right now?</label>
+        <input type="text" class="form-input" id="clientPain" maxlength="300" placeholder="Not enough calls, no website, slow replies...">
+      </div>
+      <div class="form-group">
         <label class="form-label">Anything else we should know?</label>
         <textarea class="form-textarea" id="clientNotes" placeholder="Brief description, goals, budget range..."></textarea>
       </div>
@@ -204,7 +208,7 @@
 <script>
 // ── Config ────────────────────────────────────────────────────────────────────
 const TIME_SLOTS = [
-  '9:00 AM','9:30 AM','10:00 AM','10:30 AM','11:00 AM','11:30 AM',
+  '10:00 AM','10:30 AM','11:00 AM','11:30 AM',
   '12:00 PM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM',
   '3:30 PM','4:00 PM','4:30 PM'
 ];
@@ -306,7 +310,11 @@ async function renderSlots(dateStr) {
     }
   }
 
-  const booked = bookedSlots[dateStr] || [];
+  const taken = bookedSlots[dateStr] || [];
+  // A call is 15 minutes and we keep 15 minutes free after it, so a slot closer than 30 minutes to a booked call is taken too.
+  const mins = t => { const a = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(t || ''); return a ? (+a[1] % 12 + (/pm/i.test(a[3]) ? 12 : 0)) * 60 + +a[2] : null; };
+  const takenM = taken.map(mins).filter(x => x != null);
+  const booked = TIME_SLOTS.filter(sl => takenM.some(b => Math.abs(mins(sl) - b) < 30));
   const grid = document.createElement('div');
   grid.className = 'slots-grid';
 
@@ -328,6 +336,22 @@ async function renderSlots(dateStr) {
 
   container.innerHTML = '';
   container.appendChild(grid);
+  const tz = document.getElementById('tzNote');
+  if (tz) { const mine = Intl.DateTimeFormat().resolvedOptions().timeZone; tz.textContent = mine && mine !== 'America/Detroit' && mine !== 'America/New_York' ? 'Times are Detroit (Eastern) time. Your time zone: ' + mine.replace(/_/g, ' ') + '.' : 'Times are Detroit (Eastern) time.'; }
+}
+
+// Show the visitor's own time too when they are not on Detroit time.
+function localTime(dateStr, slot) {
+  try {
+    const a = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(slot); if (!a) return '';
+    const h = +a[1] % 12 + (/pm/i.test(a[3]) ? 12 : 0), mi = +a[2];
+    const [y, mo, d] = dateStr.split('-').map(Number);
+    const want = Date.UTC(y, mo - 1, d, h, mi); let g = want;
+    for (let i = 0; i < 2; i++) { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(g)).map(x => [x.type, x.value])); g += want - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); }
+    const mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!mine || mine === 'America/Detroit' || mine === 'America/New_York') return '';
+    return ' (' + new Date(g).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }) + ' where you are)';
+  } catch (e) { return ''; }
 }
 
 // ── Summary + Button ──────────────────────────────────────────────────────────
@@ -336,7 +360,7 @@ function updateSummary() {
   if (selectedDate && selectedTime) {
     const d = new Date(selectedDate + 'T12:00:00');
     const formatted = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-    el.textContent = `${formatted} at ${selectedTime} EST`;
+    el.textContent = `${formatted} at ${selectedTime} Detroit time` + localTime(selectedDate, selectedTime);
     el.classList.add('show');
   } else {
     el.classList.remove('show');
@@ -355,6 +379,7 @@ document.getElementById('btnBook').addEventListener('click', async () => {
   const service = document.getElementById('clientService').value;
   const biz     = document.getElementById('clientBusiness').value.trim();
   const notes   = document.getElementById('clientNotes').value.trim();
+  const pain    = document.getElementById('clientPain').value.trim();
 
   if (!name)  { alert('Please enter your name.'); document.getElementById('clientName').focus(); return; }
   if (!phone) { alert('Please enter your phone number.'); document.getElementById('clientPhone').focus(); return; }
@@ -373,7 +398,7 @@ document.getElementById('btnBook').addEventListener('click', async () => {
         clientPhone: phone,
         clientEmail: email || null,
         service:     service || 'Not specified',
-        notes:       [biz ? `Business: ${biz}` : '', notes].filter(Boolean).join('\n') || null,
+        notes:       [biz ? `Business: ${biz}` : '', pain ? `Biggest problem: ${pain}` : '', notes].filter(Boolean).join('\n') || null,
         date:        selectedDate,
         time:        selectedTime,
         type:        'zoom',
@@ -429,7 +454,7 @@ function showSuccess(name, dateStr, time, service) {
   document.getElementById('successDetail').innerHTML = `
     <div class="row"><span>Name</span><span>${name}</span></div>
     <div class="row"><span>Date</span><span>${formatted}</span></div>
-    <div class="row"><span>Time</span><span>${time} EST</span></div>
+    <div class="row"><span>Time</span><span>${time} Detroit time</span></div>
     <div class="row"><span>Format</span><span>Video call (link sent by text and email)</span></div>
     ${service ? `<div class="row"><span>Service</span><span>${service}</span></div>` : ''}
   `;

@@ -81,6 +81,12 @@
   to = "/book.html"
   status = 200
 
+# Private page where a client changes or cancels their own booking
+[[redirects]]
+  from = "/manage"
+  to = "/manage.html"
+  status = 200
+
 # Branded page clients open to join a video call
 [[redirects]]
   from = "/call"

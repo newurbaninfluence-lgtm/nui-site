@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Change your booking | New Urban Influence</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/assets/fonts/fonts.css">
+<style>
+  :root { --black:#000; --white:#fff; --red:#D90429; --gold:#C9A227; --line:rgba(255,255,255,.22); }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--black); color:var(--white); }
+  body { font-family:'Inter','Inter Tight',-apple-system,'Segoe UI',sans-serif; font-size:17px; line-height:1.5; min-height:100vh; }
+  header, main, footer { width:100%; max-width:720px; margin:0 auto; padding-left:24px; padding-right:24px; }
+  header { padding-top:28px; padding-bottom:20px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); }
+  header img { width:34px; height:34px; border-radius:8px; } header span { font-weight:700; font-size:18px; }
+  main { padding-top:48px; padding-bottom:40px; }
+  .lab { margin:0 0 8px; font-weight:600; color:var(--gold); }
+  h1 { font-family:'Anton','Bebas Neue',Impact,sans-serif; font-weight:400; font-size:clamp(40px,8vw,72px); line-height:1.04; margin:0 0 6px; text-transform:uppercase; overflow-wrap:anywhere; }
+  .sub { margin:0 0 28px; font-size:18px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; margin:0 0 20px; }
+  button, .btn { font:inherit; font-weight:700; font-size:18px; padding:14px 24px; border-radius:12px; border:2px solid var(--white); background:transparent; color:var(--white); cursor:pointer; }
+  button.red { background:var(--red); border-color:var(--red); }
+  button:disabled { opacity:.6; cursor:default; }
+  label { display:block; font-weight:600; margin:0 0 6px; }
+  input, select { width:100%; max-width:340px; font:inherit; font-size:18px; padding:12px; border-radius:10px; border:1px solid var(--white); background:#111; color:var(--white); }
+  .panel { border:1px solid var(--line); border-radius:14px; padding:20px; margin:0 0 20px; }
+  .ok { background:var(--white); color:#000; border-radius:12px; padding:14px 18px; font-weight:700; display:flex; gap:10px; align-items:center; margin:0 0 20px; }
+  .err { color:#fff; background:#7a0016; border-radius:10px; padding:12px 16px; margin:0 0 16px; }
+  footer { padding-top:20px; padding-bottom:32px; border-top:1px solid var(--line); }
+  footer a { color:var(--white); font-weight:600; }
+</style>
+</head>
+<body>
+<header><img src="/icons/icon-192.png" alt="" width="34" height="34"><span>New Urban Influence</span></header>
+<main id="main"><p>Loading your booking...</p></main>
+<footer>Need help? Text <a href="sms:+12484878747">(248) 487-8747</a></footer>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), m = q.get('m'), t = q.get('t');
+  var main = document.getElementById('main'), cur = null;
+  var SLOTS = ['10:00 AM','10:30 AM','11:00 AM','11:30 AM','12:00 PM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM','3:30 PM','4:00 PM','4:30 PM'];
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function mins(x) { var a = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(x); if (!a) return null; var h = +a[1] % 12 + (/pm/i.test(a[3]) ? 12 : 0); return h * 60 + +a[2]; }
+  function pretty(d, tm) { var x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) + ' at ' + tm; }
+  function api(opts) { return fetch('/.netlify/functions/manage-booking' + (opts ? '' : '?m=' + encodeURIComponent(m) + '&t=' + encodeURIComponent(t)), opts).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Something went wrong'); return j; }); }); }
+  function post(body) { body.m = m; body.t = t; return api({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  function done(msg, meeting) {
+    main.innerHTML = '';
+    var ok = el('div', 'ok'); ok.setAttribute('role', 'status'); ok.textContent = '✓ ' + msg; main.appendChild(ok);
+    if (meeting && meeting.status === 'scheduled') { main.appendChild(el('p', 'lab', 'Your call')); main.appendChild(el('h1', '', pretty(meeting.date, meeting.time))); main.appendChild(el('p', 'sub', 'Detroit time (Eastern). A new confirmation is not sent, so save this time.')); }
+    else main.appendChild(el('p', 'sub', 'You can book a new time any time at newurbaninfluence.com/book.'));
+  }
+  function home(meeting) {
+    cur = meeting; main.innerHTML = '';
+    main.appendChild(el('p', 'lab', (meeting.name ? meeting.name.split(' ')[0] + ', your' : 'Your') + ' booking'));
+    main.appendChild(el('h1', '', pretty(meeting.date, meeting.time)));
+    main.appendChild(el('p', 'sub', 'Detroit time (Eastern). 15-minute call with Faren Young.'));
+    if (meeting.status !== 'scheduled') { main.appendChild(el('p', '', meeting.status === 'canceled' ? 'This booking is canceled.' : 'This booking can no longer be changed.')); return; }
+    var row = el('div', 'row'), rs = el('button', 'red', 'Pick a new time'), cn = el('button', '', 'Cancel this call');
+    rs.type = cn.type = 'button'; row.appendChild(rs); row.appendChild(cn); main.appendChild(row);
+    var area = el('div'); main.appendChild(area);
+    cn.onclick = function () {
+      area.innerHTML = ''; var p = el('div', 'panel'); p.appendChild(el('p', '', 'Cancel your call on ' + pretty(meeting.date, meeting.time) + '?'));
+      var yes = el('button', 'red', 'Yes, cancel it'); yes.type = 'button'; p.appendChild(yes); area.appendChild(p);
+      yes.onclick = function () { yes.disabled = true; yes.textContent = 'Canceling...'; post({ action: 'cancel' }).then(function (j) { done('Canceled. Your call is off.', j.meeting); }).catch(function (e) { yes.disabled = false; yes.textContent = 'Yes, cancel it'; p.insertBefore(el('div', 'err', e.message), p.firstChild); }); };
+    };
+    rs.onclick = function () {
+      area.innerHTML = ''; var p = el('div', 'panel');
+      var l1 = el('label', '', 'New date'); l1.setAttribute('for', 'nd'); var d = el('input'); d.type = 'date'; d.id = 'nd';
+      var today = new Date(); d.min = today.toISOString().slice(0, 10);
+      var l2 = el('label', '', 'New time (Detroit time)'); l2.setAttribute('for', 'nt'); l2.style.marginTop = '14px'; var s = el('select'); s.id = 'nt';
+      var go = el('button', 'red', 'Move my call'); go.type = 'button'; go.style.marginTop = '18px'; go.disabled = true;
+      var info = el('p', '', 'Pick a weekday to see open times.'); info.style.margin = '12px 0 0';
+      [l1, d, l2, s, info, go].forEach(function (n) { p.appendChild(n); }); area.appendChild(p);
+      d.onchange = function () {
+        s.innerHTML = ''; go.disabled = true;
+        var dow = new Date(d.value + 'T12:00:00Z').getUTCDay();
+        if (!d.value || dow === 0 || dow === 6) { info.textContent = 'Calls are Monday to Friday. Pick a weekday.'; return; }
+        info.textContent = 'Checking open times...';
+        var mine = d.value; d._last = mine;
+        fetch('/.netlify/functions/save-booking?date=' + mine).then(function (r) { return r.json(); }).then(function (j) {
+          if (d._last !== mine) return; s.innerHTML = '';
+          var taken = (j.meetings || []).filter(function (x) { return x.status === 'scheduled' && !(x.date === meeting.date && x.time === meeting.time); }).map(function (x) { return mins(x.time); });
+          var free = SLOTS.filter(function (sl) { var a = mins(sl); return !taken.some(function (b) { return Math.abs(a - b) < 30; }); });
+          free.forEach(function (sl) { var o = el('option', '', sl); o.value = sl; s.appendChild(o); });
+          info.textContent = free.length ? free.length + ' open times.' : 'Nothing open that day. Try another date.'; go.disabled = !free.length;
+        }).catch(function () { info.textContent = 'Could not load times. Try again.'; });
+      };
+      go.onclick = function () { go.disabled = true; go.textContent = 'Moving...'; post({ action: 'reschedule', date: d.value, time: s.value }).then(function (j) { done('Done. Your call is moved.', j.meeting); }).catch(function (e) { go.disabled = false; go.textContent = 'Move my call'; info.textContent = e.message; d.onchange(); }); };
+    };
+  }
+  if (!m || !t) { main.innerHTML = ''; main.appendChild(el('h1', '', 'This link is not valid')); return; }
+  api().then(function (j) { home(j.meeting); }).catch(function (e) { main.innerHTML = ''; main.appendChild(el('h1', '', 'This link is not valid')); main.appendChild(el('p', 'sub', e.message)); });
+})();
+</script>
+</body></html>

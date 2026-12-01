@@ -47,14 +47,15 @@ exports.handler = async (event) => {
 
     if (!m.client_email) throw fail(400, 'This client has no email yet. Add one first.');
     const brand = await getBrand(null);
-    const mail = invite.build({ name: m.client_name, date: m.date, time: m.time, callUrl: link, brand });
+    const mail = invite.build({ name: m.client_name, date: m.date, time: m.time, callUrl: link, brand, manageUrl: invite.manageLink(m.id) });
+    const cal = invite.ics({ id: m.id, date: m.date, time: m.time, callUrl: link });
 
     if (body.action === 'preview') {
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ to: m.client_email, subject: mail.subject, text: mail.text, html: mail.html, callUrl: link, hostUrl }) };
     }
 
     if (body.action === 'send') {
-      await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: m.client_email, subject: mail.subject, html: mail.html, text: mail.text });
+      await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: m.client_email, subject: mail.subject, html: mail.html, text: mail.text, attachments: cal ? [cal] : [] });
       const now = new Date().toISOString();
       await fetch(`${url}/rest/v1/meetings?id=eq.${id}`, { method: 'PATCH', headers: { ...json, Prefer: 'return=minimal' }, body: JSON.stringify({ metadata: { ...(m.metadata || {}), invite_sent_at: now }, updated_at: now }) }).catch(() => {});
       await fetch(`${url}/rest/v1/communications`, { method: 'POST', headers: { ...json, Prefer: 'return=minimal' }, body: JSON.stringify({ channel: 'email', direction: 'outbound', subject: mail.subject, message: mail.text, metadata: { to: m.client_email, kind: 'call_invite', meeting_id: id }, created_at: now }) }).catch(() => {});

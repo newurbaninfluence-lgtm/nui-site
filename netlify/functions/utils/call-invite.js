@@ -2,6 +2,48 @@
 // Used by save-booking (client booked on the public page) and send-call-invite (Faren taps Send).
 const crypto = require('crypto');
 const SITE = 'https://newurbaninfluence.com';
+const { detroitMs } = require('./detroit-time');
+
+// Each call is 15 minutes and we keep 15 minutes free after it, so two calls must start at least 30 minutes apart.
+const CALL_MIN = 15, GAP_MIN = 15;
+function clock(time) {
+  const m = String(time || '').trim().match(/^(\d{1,2}):?(\d{2})?\s*(am|pm)?$/i);
+  if (!m) return null;
+  let h = Number(m[1]); const ap = (m[3] || '').toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+  return h * 60 + Number(m[2] || 0);
+}
+function tooClose(takenTimes, time) {
+  const t = clock(time); if (t == null) return false;
+  return (takenTimes || []).some((x) => { const o = clock(x); return o != null && Math.abs(o - t) < CALL_MIN + GAP_MIN; });
+}
+// Calls start at 10:00 AM Detroit time or later.
+function tooEarly(time) { const t = clock(time); return t != null && t < 10 * 60; }
+
+// Private link to change or cancel one booking. Signed, so it cannot be guessed. Needs ADMIN_SECRET.
+function manageToken(id) {
+  const k = process.env.ADMIN_SECRET; if (!k || !id) return '';
+  return crypto.createHmac('sha256', k).update('manage:' + id).digest('hex').slice(0, 32);
+}
+function manageLink(id) { const t = manageToken(id); return t ? `${SITE}/manage?m=${encodeURIComponent(id)}&t=${t}` : ''; }
+function checkToken(id, t) {
+  const e = manageToken(id), g = String(t || '');
+  return !!e && e.length === g.length && crypto.timingSafeEqual(Buffer.from(e), Buffer.from(g));
+}
+
+// Calendar file (.ics) so the call lands on the client's own calendar.
+function ics({ id, date, time, name, callUrl }) {
+  const start = detroitMs(date, time); if (start == null) return null;
+  const f = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const esc2 = (x) => String(x).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//New Urban Influence//Booking//EN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:nui-${id || start}@newurbaninfluence.com`, `DTSTAMP:${f(Date.now())}`, `DTSTART:${f(start)}`, `DTEND:${f(start + CALL_MIN * 60000)}`,
+    'SUMMARY:' + esc2('Call with Faren Young, New Urban Influence'),
+    'DESCRIPTION:' + esc2(`Join here at your call time: ${callUrl}`), 'URL:' + callUrl, 'LOCATION:' + esc2(callUrl),
+    'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Call with New Urban Influence in 15 minutes', 'END:VALARM',
+    'END:VEVENT', 'END:VCALENDAR'];
+  return { filename: 'nui-call.ics', content: body.join('\r\n'), contentType: 'text/calendar; charset=utf-8; method=PUBLISH' };
+}
 
 function makeRoom() {
   const b = crypto.randomBytes(8);
@@ -39,7 +81,7 @@ function roomFromLink(link) {
   return m ? m[1] : null;
 }
 
-function build({ name, date, time, callUrl, brand }) {
+function build({ name, date, time, callUrl, brand, manageUrl }) {
   const first = String(name || '').trim().split(/\s+/)[0] || 'there';
   const when = whenText(date, time);
   const logo = (brand && brand.logo_url) || `${SITE}/logo-nav-cropped.png`;
@@ -50,7 +92,7 @@ function build({ name, date, time, callUrl, brand }) {
     when ? `Your call with Faren Young is booked for ${when} (Detroit time, Eastern).` : 'Your call with Faren Young is booked.', '',
     `Join here at your call time: ${callUrl}`, '',
     'It works on a phone or a computer. No account and no download. If you are early, wait in the room until Faren joins.', '',
-    `Need to change the time? Text ${phone}.`, '', 'New Urban Influence'
+    manageUrl ? `Need to change the time or cancel? ${manageUrl}` : `Need to change the time? Text ${phone}.`, `Questions? Text ${phone}.`, '', 'New Urban Influence'
   ].join('\n');
   const html = `<!doctype html><html><body style="margin:0;background:#ffffff;">
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff;"><tr><td align="center" style="padding:24px 12px;">
@@ -64,11 +106,12 @@ function build({ name, date, time, callUrl, brand }) {
 <p style="margin:0 0 24px;"><a href="${esc(callUrl)}" style="display:inline-block;background:#D90429;color:#ffffff;text-decoration:none;font-weight:700;font-size:18px;padding:14px 28px;border-radius:10px;">Join the call</a></p>
 <p style="margin:0 0 12px;font-size:16px;">Open that button at your call time. It works on a phone or a computer, with no account and no download. If you are early, wait in the room until Faren joins.</p>
 <p style="margin:0 0 20px;font-size:16px;">If the button does not work, copy this link: <br><a href="${esc(callUrl)}" style="color:#111111;word-break:break-all;">${esc(callUrl)}</a></p>
-<p style="margin:0;font-size:16px;">Need to change the time? Text ${esc(phone)}.</p>
+<p style="margin:0 0 8px;font-size:16px;">${manageUrl ? `Need to change the time or cancel? <a href="${esc(manageUrl)}" style="color:#111111;font-weight:700;">Change or cancel your booking</a>.` : 'Need to change the time?'} Questions? Text ${esc(phone)}.</p>
+<p style="margin:0;font-size:14px;">A calendar file is attached so the call lands on your calendar.</p>
 </td></tr>
 <tr><td style="padding:14px 4px;font-size:13px;color:#444444;">New Urban Influence. Designing Culture. Building Influence.</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, text, html };
 }
 
-module.exports = { makeRoom, whenText, clientLink, hostLink, roomFromLink, build, SITE };
+module.exports = { tooClose, tooEarly, manageLink, manageToken, checkToken, ics, CALL_MIN, makeRoom, whenText, clientLink, hostLink, roomFromLink, build, SITE };
