@@ -5,7 +5,7 @@
 // Free plan guard: the 8x8 free plan covers 25 people a month (Faren + 24 clients). Once 24 client calls have
 // been joined this month, clients get { fallback: true } and the page opens the call on meet.jit.si instead,
 // which is free with no limit. So this never costs money.
-// Env: JAAS_APP_ID, JAAS_KEY_ID (the key's id from the 8x8 page), JAAS_PRIVATE_KEY (the downloaded key file text).
+// Env: JAAS_APP_ID, JAAS_KEY_ID (the key's id from the 8x8 page), JAAS_PRIVATE_KEY (64-char unlock code for utils/jaas-key.enc.json, or the key file text).
 // With those not set yet, everyone gets { fallback: true } and calls work exactly as before.
 const crypto = require('crypto');
 const { requireAdmin } = require('./utils/security');
@@ -31,6 +31,23 @@ function sign(appId, keyId, pem, user, room, moderator) {
   const sig = crypto.createSign('RSA-SHA256').update(data).sign(pem);
   return `${data}.${b64u(sig)}`;
 }
+// The 8x8 private key is too big for Netlify's 4KB function settings limit, so it ships encrypted
+// in utils/jaas-key.enc.json and JAAS_PRIVATE_KEY holds only the 64-character unlock code.
+// (A full PEM in JAAS_PRIVATE_KEY still works too.)
+let _pem = null;
+function jaasKey() {
+  if (_pem !== null) return _pem;
+  const v = String(process.env.JAAS_PRIVATE_KEY || '');
+  if (v.includes('PRIVATE KEY')) return (_pem = v.replace(/\\n/g, '\n'));
+  try {
+    if (!/^[0-9a-f]{64}$/i.test(v)) return (_pem = '');
+    const e = require('./utils/jaas-key.enc.json');
+    const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(v, 'hex'), Buffer.from(e.iv, 'base64'));
+    d.setAuthTag(Buffer.from(e.tag, 'base64'));
+    _pem = Buffer.concat([d.update(Buffer.from(e.data, 'base64')), d.final()]).toString('utf8');
+  } catch (err) { console.error('[call-token] key unlock failed'); _pem = ''; }
+  return _pem;
+}
 function detroitToday() { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date()); }
 function shift(ymd, n) { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 
@@ -43,7 +60,7 @@ exports.handler = async (event) => {
     if (!ROOM.test(room)) return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'This link is not valid' }) };
 
     const appId = process.env.JAAS_APP_ID, keyId = process.env.JAAS_KEY_ID;
-    const pem = String(process.env.JAAS_PRIVATE_KEY || '').replace(/\\n/g, '\n');
+    const pem = jaasKey();
     if (!appId || !keyId || !pem.includes('PRIVATE KEY')) return ok({ fallback: true, reason: 'not_set_up' });
 
     if (b.host) {
