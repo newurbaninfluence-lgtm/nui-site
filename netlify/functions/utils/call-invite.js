@@ -17,8 +17,21 @@ function tooClose(takenTimes, time) {
   const t = clock(time); if (t == null) return false;
   return (takenTimes || []).some((x) => { const o = clock(x); return o != null && Math.abs(o - t) < CALL_MIN + GAP_MIN; });
 }
-// Calls start at 10:00 AM Detroit time or later.
-function tooEarly(time) { const t = clock(time); return t != null && t < 10 * 60; }
+// Booking hours (Detroit time), same as assets/js/booking-hours.js on the pages:
+// Tuesday to Thursday, day starts 9:00 AM to 3:30 PM, night starts 11:00 PM to 1:30 AM (after midnight = Wed to Fri),
+// on the half hour, and at least 3 hours from now.
+const NOTICE_MIN = 180;
+function slotProblem(date, time) {
+  const t = clock(time), ms = detroitMs(date, time);
+  if (t == null || ms == null || t % 30 !== 0) return 'Pick one of the times shown.';
+  const w = new Date(String(date).slice(0, 10) + 'T12:00:00Z').getUTCDay();
+  const day = t >= 9 * 60 && t <= 15 * 60 + 30 && w >= 2 && w <= 4;
+  const late = t >= 23 * 60 && w >= 2 && w <= 4;
+  const early = t <= 90 && w >= 3 && w <= 5;
+  if (!day && !late && !early) return 'Calls are Tuesday to Thursday, 9 AM to 4 PM or 11 PM to 2 AM Detroit time.';
+  if (ms < Date.now() + NOTICE_MIN * 60000) return 'Pick a time at least 3 hours from now.';
+  return '';
+}
 
 // Private link to change or cancel one booking. Signed, so it cannot be guessed. Needs ADMIN_SECRET.
 function manageToken(id) {
@@ -114,4 +127,4 @@ function build({ name, date, time, callUrl, brand, manageUrl }) {
   return { subject, text, html };
 }
 
-module.exports = { tooClose, tooEarly, manageLink, manageToken, checkToken, ics, CALL_MIN, makeRoom, whenText, clientLink, hostLink, roomFromLink, build, SITE };
+module.exports = { tooClose, slotProblem, manageLink, manageToken, checkToken, ics, CALL_MIN, makeRoom, whenText, clientLink, hostLink, roomFromLink, build, SITE };

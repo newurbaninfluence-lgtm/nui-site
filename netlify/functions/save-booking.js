@@ -83,9 +83,10 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'POST') {
       const meetingData = JSON.parse(event.body || '{}');
 
-      // Public bookings: calls start at 10 AM or later, and stay 30 minutes apart (15-minute call + 15-minute gap).
+      // Public bookings: only inside booking hours (see utils/call-invite slotProblem), and 30 minutes apart (15-minute call + 15-minute gap).
       if (meetingData.source === 'booking_page' && meetingData.date && meetingData.time) {
-        if (invite.tooEarly(meetingData.time)) return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Calls start at 10:00 AM Detroit time.' }) };
+        const why = invite.slotProblem(meetingData.date, meetingData.time);
+        if (why) return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: why, message: why }) };
         const dayResp = await fetch(`${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&status=eq.scheduled&select=time`, { headers });
         const day = await dayResp.json();
         if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), meetingData.time)) {

@@ -1,7 +1,7 @@
 // manage-booking.js — a client changes or cancels their own booking from the private link in their confirmation.
 // GET  ?m=ID&t=TOKEN                          → { meeting: { name, date, time, status } }
 // POST { m, t, action:'cancel' }              → cancels it
-// POST { m, t, action:'reschedule', date, time } → moves it (10 AM or later, 30 minutes from other calls, weekdays)
+// POST { m, t, action:'reschedule', date, time } → moves it (booking hours from utils/call-invite, 30 minutes from other calls)
 // The token is signed from the meeting id (see utils/call-invite), so a link only works for its own booking.
 const invite = require('./utils/call-invite');
 const { detroitMs } = require('./utils/detroit-time');
@@ -36,10 +36,8 @@ exports.handler = async (event) => {
     } else if (b.action === 'reschedule') {
       const date = String(b.date || ''), time = String(b.time || '');
       const ms = detroitMs(date, time);
-      if (ms == null || ms < Date.now() + 3600000) return out(400, { error: 'Pick a time at least an hour from now.' });
-      const dow = new Date(date + 'T12:00:00Z').getUTCDay();
-      if (dow === 0 || dow === 6) return out(400, { error: 'Calls are Monday to Friday.' });
-      if (invite.tooEarly(time)) return out(400, { error: 'Calls start at 10:00 AM Detroit time.' });
+      const why = ms == null ? 'Pick one of the times shown.' : invite.slotProblem(date, time);
+      if (why) return out(400, { error: why });
       const day = await fetch(`${url}/rest/v1/meetings?date=eq.${date}&status=eq.scheduled&id=neq.${id}&select=time`, { headers: h }).then((r) => r.json());
       if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), time)) return out(409, { error: 'That time was just taken. Pick another.' });
       patch.date = date; patch.time = time; meta.rescheduled_at = patch.updated_at;

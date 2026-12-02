@@ -205,15 +205,10 @@
   <p style="font-size:13px;color:var(--muted);">Have questions before the call? Text us at <a href="tel:+12484878747" style="color:var(--red);text-decoration:none;">(248) 487-8747</a></p>
 </div>
 
+<script src="/assets/js/booking-hours.js?v=20261201"></script>
 <script>
 // ── Config ────────────────────────────────────────────────────────────────────
-const TIME_SLOTS = [
-  '10:00 AM','10:30 AM','11:00 AM','11:30 AM',
-  '12:00 PM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM',
-  '3:30 PM','4:00 PM','4:30 PM'
-];
-// Blocked days: 0=Sun, 6=Sat
-const BLOCKED_DAYS = [0, 6];
+// Booking hours live in /assets/js/booking-hours.js (Tue to Thu, 9 AM to 4 PM and 11 PM to 2 AM, 3 hours notice).
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let currentDate   = new Date();
@@ -257,8 +252,8 @@ function renderCalendar() {
     thisDate.setHours(0,0,0,0);
     const dateStr = `${calYear}-${String(calMonth+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 
-    const isPast    = thisDate < today;
-    const isBlocked = BLOCKED_DAYS.includes(thisDate.getDay());
+    const isPast    = thisDate < new Date(today.getTime() - 86400000);
+    const isBlocked = !NuiHours.openSlots(dateStr).length;
     const isToday   = thisDate.getTime() === today.getTime();
     const isSelected= selectedDate === dateStr;
 
@@ -314,25 +309,36 @@ async function renderSlots(dateStr) {
   // A call is 15 minutes and we keep 15 minutes free after it, so a slot closer than 30 minutes to a booked call is taken too.
   const mins = t => { const a = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(t || ''); return a ? (+a[1] % 12 + (/pm/i.test(a[3]) ? 12 : 0)) * 60 + +a[2] : null; };
   const takenM = taken.map(mins).filter(x => x != null);
-  const booked = TIME_SLOTS.filter(sl => takenM.some(b => Math.abs(mins(sl) - b) < 30));
+  const open = NuiHours.openSlots(dateStr);
+  const booked = open.filter(sl => takenM.some(b => Math.abs(mins(sl) - b) < 30));
   const grid = document.createElement('div');
-  grid.className = 'slots-grid';
-
-  TIME_SLOTS.forEach(slot => {
-    const btn = document.createElement('button');
-    btn.className = 'slot' + (booked.includes(slot) ? ' booked' : '');
-    btn.textContent = slot;
-    if (!booked.includes(slot)) {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.slot').forEach(s => s.classList.remove('selected'));
-        btn.classList.add('selected');
-        selectedTime = slot;
-        updateSummary();
-        updateBookBtn();
-      });
-    }
-    grid.appendChild(btn);
+  NuiHours.groups(dateStr).forEach(g => {
+    const list = g.slots.filter(sl => open.includes(sl));
+    if (!list.length) return;
+    const h = document.createElement('div');
+    h.textContent = g.label;
+    h.style.cssText = 'font-size:13px;font-weight:700;color:var(--text);margin:14px 0 6px;';
+    grid.appendChild(h);
+    const row = document.createElement('div');
+    row.className = 'slots-grid';
+    list.forEach(slot => {
+      const btn = document.createElement('button');
+      btn.className = 'slot' + (booked.includes(slot) ? ' booked' : '');
+      btn.textContent = slot;
+      if (!booked.includes(slot)) {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.slot').forEach(s => s.classList.remove('selected'));
+          btn.classList.add('selected');
+          selectedTime = slot;
+          updateSummary();
+          updateBookBtn();
+        });
+      }
+      row.appendChild(btn);
+    });
+    grid.appendChild(row);
   });
+  if (!open.length) grid.innerHTML = '<div class="no-date-msg">No open times that day. Pick another date.</div>';
 
   container.innerHTML = '';
   container.appendChild(grid);

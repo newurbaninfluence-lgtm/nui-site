@@ -36,11 +36,11 @@
 <header><img src="/icons/icon-192.png" alt="" width="34" height="34"><span>New Urban Influence</span></header>
 <main id="main"><p>Loading your booking...</p></main>
 <footer>Need help? Text <a href="sms:+12484878747">(248) 487-8747</a></footer>
+<script src="/assets/js/booking-hours.js?v=20261201"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search), m = q.get('m'), t = q.get('t');
   var main = document.getElementById('main'), cur = null;
-  var SLOTS = ['10:00 AM','10:30 AM','11:00 AM','11:30 AM','12:00 PM','1:00 PM','1:30 PM','2:00 PM','2:30 PM','3:00 PM','3:30 PM','4:00 PM','4:30 PM'];
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function mins(x) { var a = /^(\d+):(\d+)\s*(AM|PM)$/i.exec(x); if (!a) return null; var h = +a[1] % 12 + (/pm/i.test(a[3]) ? 12 : 0); return h * 60 + +a[2]; }
   function pretty(d, tm) { var x = new Date(d + 'T12:00:00Z'); return x.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }) + ' at ' + tm; }
@@ -72,12 +72,12 @@
       var today = new Date(); d.min = today.toISOString().slice(0, 10);
       var l2 = el('label', '', 'New time (Detroit time)'); l2.setAttribute('for', 'nt'); l2.style.marginTop = '14px'; var s = el('select'); s.id = 'nt';
       var go = el('button', 'red', 'Move my call'); go.type = 'button'; go.style.marginTop = '18px'; go.disabled = true;
-      var info = el('p', '', 'Pick a weekday to see open times.'); info.style.margin = '12px 0 0';
+      var info = el('p', '', 'Pick a Tuesday, Wednesday or Thursday to see open times.'); info.style.margin = '12px 0 0';
       [l1, d, l2, s, info, go].forEach(function (n) { p.appendChild(n); }); area.appendChild(p);
       d.onchange = function () {
         s.innerHTML = ''; go.disabled = true;
-        var dow = new Date(d.value + 'T12:00:00Z').getUTCDay();
-        if (!d.value || dow === 0 || dow === 6) { info.textContent = 'Calls are Monday to Friday. Pick a weekday.'; return; }
+        var SLOTS = d.value ? NuiHours.openSlots(d.value) : [];
+        if (!SLOTS.length) { info.textContent = 'No open times that day. Calls are Tuesday to Thursday, 9 AM to 4 PM or 11 PM to 2 AM Detroit time.'; return; }
         info.textContent = 'Checking open times...';
         var mine = d.value; d._last = mine;
         fetch('/.netlify/functions/save-booking?date=' + mine).then(function (r) { return r.json(); }).then(function (j) {
