@@ -92,7 +92,7 @@
     };
   }
   if (!m || !t) { main.innerHTML = ''; main.appendChild(el('h1', '', 'This link is not valid')); return; }
-  api().then(function (j) { home(j.meeting); }).catch(function (e) { main.innerHTML = ''; main.appendChild(el('h1', '', 'This link is not valid')); main.appendChild(el('p', 'sub', e.message)); });
+  Promise.all([api(), NuiHours.ready]).then(function (r) { home(r[0].meeting); }).catch(function (e) { main.innerHTML = ''; main.appendChild(el('h1', '', 'This link is not valid')); main.appendChild(el('p', 'sub', e.message)); });
 })();
 </script>
 </body></html>

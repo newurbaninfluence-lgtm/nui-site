@@ -19,6 +19,7 @@ const { requireAdmin } = require('./utils/security');
 const { verifyAccessToken, audit, baseUrl } = require('./utils/mcp-auth');
 const { hasScope } = require('./utils/mcp-scopes');
 const { validateEdit } = require('./utils/mcp-edit-guard');
+const bookingHours = require('./utils/booking-hours');
 
 const SERVER = { name: 'nui-back-office', version: '1.0.0' };
 const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -236,6 +237,40 @@ const TOOLS = [
       if (row.enabled === undefined) row.enabled = true;
       const out = await sb('site_edits?select=id,page,selector,action,enabled', { method: 'POST', body: row, prefer: 'return=representation' });
       return { saved: true, edit: out[0] };
+    }
+  },
+  {
+    name: 'get_booking_hours',
+    description: 'Read when people can book a call with Faren on newurbaninfluence.com/book (Detroit time): days (0=Sunday), time windows, hours of notice, blocked dates.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true },
+    async run() { const h = await bookingHours.load(); return { hours: h, in_words: bookingHours.rules.summary(h) }; }
+  },
+  {
+    name: 'set_booking_hours',
+    description: 'Change when people can book a call with Faren (live right away, no deploy). Pass only what changes. days: numbers 0-6 (0=Sunday). windows: [{label, start:"9:00 AM", last:"3:30 PM"}] where last is the last start time; a window ending after midnight like 11:00 PM to 1:30 AM is fine. notice_hours: minimum hours ahead. block_dates / unblock_dates: YYYY-MM-DD days Faren is off. Only change hours when Faren asks.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 } },
+        windows: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, start: { type: 'string' }, last: { type: 'string' } }, required: ['start', 'last'] } },
+        notice_hours: { type: 'number', minimum: 0 },
+        block_dates: { type: 'array', items: { type: 'string' } },
+        unblock_dates: { type: 'array', items: { type: 'string' } }
+      }
+    },
+    async run(a = {}) {
+      const cur = await bookingHours.load();
+      const next = { ...cur };
+      if (a.days) next.days = a.days;
+      if (a.windows) next.windows = a.windows;
+      if (a.notice_hours != null) next.notice_hours = a.notice_hours;
+      const blocked = new Set(cur.blocked_dates || []);
+      (a.block_dates || []).forEach((d) => blocked.add(d));
+      (a.unblock_dates || []).forEach((d) => blocked.delete(d));
+      next.blocked_dates = [...blocked].sort();
+      const saved = await bookingHours.save(next);
+      return { saved: true, hours: saved, in_words: bookingHours.rules.summary(saved) };
     }
   },
   {

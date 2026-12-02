@@ -1,12 +1,14 @@
 // save-booking.js — Netlify Function
 // Saves meeting/booking to Supabase, checks for conflicts
 // GET ?date=all → returns all bookings
+// GET ?hours=1 → the booking hours (public)
 // POST { ...meetingData } → creates booking, returns { meeting }
 // Env vars: SUPABASE_URL, SUPABASE_SERVICE_KEY
 
 const { requireAdmin } = require('./utils/security');
 const { getBrand, getTransporter, getFromAddress } = require('./utils/agency-brand');
 const invite = require('./utils/call-invite');
+const hours = require('./utils/booking-hours');
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -40,6 +42,8 @@ exports.handler = async (event) => {
     // --- GET: Return bookings (all or by date) ---
     if (event.httpMethod === 'GET') {
       const params = event.queryStringParameters || {};
+      // Public: the booking hours the pages show (no client data).
+      if (params.hours) return { statusCode: 200, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store' }, body: JSON.stringify({ hours: await hours.load() }) };
       const wantsAll = !params.date || params.date === 'all';
       if (wantsAll) {
         const auth = requireAdmin(event);
@@ -83,9 +87,9 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'POST') {
       const meetingData = JSON.parse(event.body || '{}');
 
-      // Public bookings: only inside booking hours (see utils/call-invite slotProblem), and 30 minutes apart (15-minute call + 15-minute gap).
+      // Public bookings: only inside the saved booking hours (utils/booking-hours), and 30 minutes apart (15-minute call + 15-minute gap).
       if (meetingData.source === 'booking_page' && meetingData.date && meetingData.time) {
-        const why = invite.slotProblem(meetingData.date, meetingData.time);
+        const why = await hours.problem(meetingData.date, meetingData.time);
         if (why) return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: why, message: why }) };
         const dayResp = await fetch(`${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&status=eq.scheduled&select=time`, { headers });
         const day = await dayResp.json();

@@ -1,9 +1,10 @@
 // manage-booking.js — a client changes or cancels their own booking from the private link in their confirmation.
 // GET  ?m=ID&t=TOKEN                          → { meeting: { name, date, time, status } }
 // POST { m, t, action:'cancel' }              → cancels it
-// POST { m, t, action:'reschedule', date, time } → moves it (booking hours from utils/call-invite, 30 minutes from other calls)
+// POST { m, t, action:'reschedule', date, time } → moves it (saved booking hours, 30 minutes from other calls)
 // The token is signed from the meeting id (see utils/call-invite), so a link only works for its own booking.
 const invite = require('./utils/call-invite');
+const hours = require('./utils/booking-hours');
 const { detroitMs } = require('./utils/detroit-time');
 
 const H = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
@@ -36,7 +37,7 @@ exports.handler = async (event) => {
     } else if (b.action === 'reschedule') {
       const date = String(b.date || ''), time = String(b.time || '');
       const ms = detroitMs(date, time);
-      const why = ms == null ? 'Pick one of the times shown.' : invite.slotProblem(date, time);
+      const why = ms == null ? 'Pick one of the times shown.' : await hours.problem(date, time);
       if (why) return out(400, { error: why });
       const day = await fetch(`${url}/rest/v1/meetings?date=eq.${date}&status=eq.scheduled&id=neq.${id}&select=time`, { headers: h }).then((r) => r.json());
       if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), time)) return out(409, { error: 'That time was just taken. Pick another.' });
