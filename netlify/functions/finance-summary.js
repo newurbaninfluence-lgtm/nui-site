@@ -84,6 +84,36 @@ async function addPayment(url, key, body) {
   return (await r.json())[0];
 }
 
+// Start here: the work log (done / waiting / problem / decision) and NU Flyers orders.
+// Open items always come back; closed ones only from the last 14 days.
+async function readStartHere(url, key) {
+  const since = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+  const get = async (path) => {
+    const r = await fetch(`${url}/rest/v1/${path}`, { headers: dbHeaders(key) });
+    if (!r.ok) throw new Error(`${path.split('?')[0]} read failed (${r.status})`);
+    return r.json();
+  };
+  const [work, flyerOrders] = await Promise.all([
+    get(`work_items?select=id,day,client,kind,title,details,status,closed_at&or=(status.eq.open,day.gte.${since})&order=day.desc,id.desc&limit=300`),
+    get(`flyer_orders?select=order_number,client_name,event_name,event_date,total,status,payment_status,created_at&client_name=neq.Test%20Order&order=created_at.desc&limit=50`),
+  ]);
+  return { work, flyerOrders };
+}
+
+async function closeWork(url, key, body) {
+  const id = Number(body.id);
+  if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Missing item id'), { code: 400 });
+  const r = await fetch(`${url}/rest/v1/work_items?id=eq.${id}`, {
+    method: 'PATCH',
+    headers: { ...dbHeaders(key), 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'closed', closed_at: new Date().toISOString() }),
+  });
+  if (!r.ok) throw Object.assign(new Error(`Save failed (${r.status})`), { code: 500 });
+  const rows = await r.json();
+  if (!rows.length) throw Object.assign(new Error('Item not found'), { code: 404 });
+  return rows[0];
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod !== 'GET' && event.httpMethod !== 'POST') return { statusCode: 405, headers: HEADERS, body: '{}' };
   const auth = requireAdmin(event);
@@ -101,17 +131,23 @@ exports.handler = async (event) => {
         const payment = await addPayment(url, key, body);
         return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, payment }) };
       }
+      if (body.action === 'close_work') {
+        const item = await closeWork(url, key, body);
+        return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, item }) };
+      }
       if (body.action !== 'update_customer') return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: 'Unknown action' }) };
       const customer = await updateCustomer(url, key, body);
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, customer }) };
     }
-    const [payments, expenses, customers, invoices] = await Promise.all([
+    const [payments, expenses, customers, invoices, startHere] = await Promise.all([
       readAll(url, key, 'finance_payments', 'paid_on,source,customer,amount,currency,memo,is_personal,name_pending', 'paid_on.desc'),
       readAll(url, key, 'finance_expenses', 'spent_on,vendor,amount,account,category', 'spent_on.desc'),
       readAll(url, key, 'finance_customers', 'id,name,company,email,phone,address,aliases,notes,source,kind', 'name.asc'),
       readAll(url, key, 'finance_invoices', 'customer,source,invoice_no,invoiced_on,items,total,paid,written_off,status,note', 'invoiced_on.desc'),
+      // Start here must never take the money screens down with it.
+      readStartHere(url, key).catch(e => { console.error('[finance-summary] start here', e.message); return { work: [], flyerOrders: [], error: true }; }),
     ]);
-    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices }) };
+    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices, startHere }) };
   } catch (e) {
     console.error('[finance-summary]', e.message);
     const code = e.code && e.code < 500 ? e.code : 500;

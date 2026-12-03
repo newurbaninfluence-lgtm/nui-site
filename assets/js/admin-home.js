@@ -55,6 +55,18 @@ function _homeStyles() {
         '.hm-y small{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}.hm-y em{font-style:normal;font-size:13px;color:var(--h-ink2)}',
         '.hm-link{background:none;border:0;color:var(--h-ink);font:600 13px inherit;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:0}',
         '.hm-msg{padding:40px;text-align:center;font-weight:600}',
+        '.hm-sh{border-color:rgba(229,36,43,.35)}',
+        '.hm-sh-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px;margin-top:14px}',
+        '.hm-sh-t{font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin:0 0 8px;display:flex;align-items:center;gap:8px}',
+        '.hm-sh-n{background:var(--h-raise);border-radius:999px;padding:2px 8px;font-size:12px}',
+        '.hm-it{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:12px;align-items:start;padding:11px 0;border-bottom:1px solid var(--h-line)}',
+        '.hm-it:last-child{border-bottom:0}',
+        '.hm-it i{width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--h-amber)}.hm-it i.problem{background:var(--h-red2)}.hm-it i.done{background:var(--h-green)}.hm-it i.decision{background:#f6f6f8}',
+        '.hm-it b{display:block;font-size:14px;font-weight:600;line-height:1.35}.hm-it span{font-size:13px;color:var(--h-ink2)}',
+        '.hm-done{padding:7px 12px;border-radius:10px;border:1px solid var(--h-line);background:var(--h-raise);color:var(--h-ink);font:600 13px/1 inherit;cursor:pointer;white-space:nowrap}',
+        '.hm-done:hover{border-color:var(--h-green)}.hm-done.ok{background:rgba(47,210,122,.16);border-color:var(--h-green);color:var(--h-green)}',
+        '.hm-owed{color:var(--h-amber);font-weight:700}',
+        '@media(max-width:900px){.hm-sh-cols{grid-template-columns:1fr}}',
         '@media(max-width:1100px){.hm-kpis{grid-template-columns:1fr 1fr}.hm-grid{grid-template-columns:1fr}}',
         '@media(max-width:600px){.hm-big{font-size:40px}.hm-hi{font-size:24px}.hm-src{grid-template-columns:1fr}.hm-src svg{max-width:160px;margin:0 auto}.hm-card{padding:18px}.hm-k .v{font-size:24px}}'
     ].join('\n');
@@ -257,12 +269,64 @@ function _hmRender(d) {
     var cal = '<section class="hm-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="hm-h">Calendar</h3><button class="hm-link" onclick="showAdminPanel(\'calendar\')">Open calendar</button></div>' +
         (typeof renderDashCalendar === 'function' ? renderDashCalendar() : '') + '</section>';
 
-    body.innerHTML = hero + '<div style="height:18px"></div>' + kpis + '<div style="height:18px"></div>' +
+    body.innerHTML = _hmStartHere(d.startHere) + hero + '<div style="height:18px"></div>' + kpis + '<div style="height:18px"></div>' +
         '<div class="hm-grid">' + clients + '<div style="display:grid;gap:18px;align-content:start">' + src + yearCard + '</div></div>' +
         '<div style="height:18px"></div>' + cal;
     var cb = document.getElementById('hmChartBox'); if (cb) { cb.innerHTML = _hmChartHtml(); _hmWireChart(); }
     _hmSearch(_home.q);
 }
+
+// ==================== START HERE ====================
+// Top of the dashboard: what needs you, NU Flyers orders not paid yet, and what got
+// done this week. Fed by the work log (work_items) and NU Flyers orders (flyer_orders).
+function _hmDay(s) { return s ? new Date(String(s).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''; }
+
+function _hmStartHere(sh) {
+    if (!sh) return '';
+    if (sh.error) return '<section class="hm-card hm-sh"><h3 class="hm-h">Start here</h3><p class="hm-sub">Your to-do list didn\'t load this time. Refresh the page to try again.</p></section><div style="height:18px"></div>';
+    var work = sh.work || [], orders = sh.flyerOrders || [];
+    var open = work.filter(function (w) { return w.status === 'open'; }).sort(function (a, b) {
+        return (a.kind === 'problem' ? 0 : 1) - (b.kind === 'problem' ? 0 : 1) || String(b.day).localeCompare(String(a.day));
+    });
+    var weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    var done = work.filter(function (w) { return w.status !== 'open' && w.day >= weekAgo; }).slice(0, 8);
+    var owed = orders.filter(function (o) { return o.payment_status !== 'paid'; });
+    var owedSum = _mnySum(owed, function (o) { return o.total || 0; });
+    var item = function (w, btn) {
+        var dot = w.status === 'open' ? (w.kind === 'problem' ? 'problem' : '') : (w.kind === 'decision' ? 'decision' : 'done');
+        return '<div class="hm-it"><i class="' + dot + '"></i><div><b>' + _mnyEsc(w.title) + '</b><span>' + _mnyEsc(w.client || '') + (w.client ? ' · ' : '') + _hmDay(w.day) +
+            (w.kind === 'problem' ? ' · Problem' : '') + '</span></div>' +
+            (btn ? '<button class="hm-done" data-work="' + w.id + '" aria-label="Mark done: ' + _mnyEsc(w.title) + '">Done</button>' : '<span></span>') + '</div>';
+    };
+    var orderRow = function (o) {
+        var st = { new: 'New, not started', in_progress: 'Being designed', proof_sent: 'Proof sent', revision: 'Changes asked for', delivered: 'Delivered' }[o.status] || o.status;
+        return '<div class="hm-it"><i class="problem"></i><div><b>' + _mnyEsc(o.client_name || 'No name') + ': ' + _mnyEsc(o.event_name || 'Flyer') + '</b><span>' + _mnyEsc(st) + ' · ' + _mnyEsc(o.order_number) + '</span></div>' +
+            '<span class="hm-owed">' + (o.total ? _mnyFmt(o.total) + ' owed' : 'Price not set') + '</span></div>';
+    };
+    var needs = open.slice(0, 10).map(function (w) { return item(w, true); }).join('') +
+        (open.length > 10 ? '<p class="hm-sub" style="padding-top:8px">' + (open.length - 10) + ' more open items.</p>' : '');
+    return '<section class="hm-card hm-sh"><div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap">' +
+        '<div><h3 class="hm-h">Start here</h3><p class="hm-sub">' + (open.length ? open.length + ' things need you' : 'Nothing waiting on you') +
+        (owed.length ? ' · ' + owed.length + ' flyer order' + (owed.length > 1 ? 's' : '') + ' not paid (' + _mnyFmt(owedSum) + ')' : '') + '</p></div></div>' +
+        '<div class="hm-sh-cols"><div><p class="hm-sh-t">Needs you <span class="hm-sh-n">' + open.length + '</span></p>' +
+        (needs || '<p class="hm-sub">You\'re all caught up.</p>') + '</div>' +
+        '<div><p class="hm-sh-t">Flyer orders not paid <span class="hm-sh-n">' + owed.length + '</span></p>' +
+        (owed.map(orderRow).join('') || '<p class="hm-sub">Every NU Flyers order is paid.</p>') +
+        '<p class="hm-sh-t" style="margin-top:18px">Done this week <span class="hm-sh-n">' + done.length + '</span></p>' +
+        (done.map(function (w) { return item(w, false); }).join('') || '<p class="hm-sub">Nothing logged as done this week yet.</p>') + '</div></div></section>' +
+        '<div style="height:18px"></div>';
+}
+
+// One delegated listener for the Done buttons (the card re-renders on each load).
+document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.hm-done[data-work]');
+    if (!b || b.disabled) return;
+    b.disabled = true; b.textContent = 'Saving…';
+    window.NuiMoney.closeWork(Number(b.dataset.work)).then(function () {
+        b.classList.add('ok'); b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" style="vertical-align:-2px;margin-right:4px"><path d="M20 6 9 17l-5-5"/></svg>Done';
+        window.NuiMoney._p = null; // next dashboard load shows it under "Done this week"
+    }).catch(function (err) { b.disabled = false; b.textContent = 'Try again'; b.title = err.message; });
+});
 
 function _hmSearch(v) {
     _home.q = v || '';

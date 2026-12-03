@@ -34,6 +34,16 @@ window.NuiMoney = {
             body: JSON.stringify({ action: 'update_customer', id: id, fields: fields })
         }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Not saved'); return j.customer; }); });
     },
+    // Start here: mark one work-log item done.
+    closeWork: function (id) {
+        var token = '';
+        try { token = localStorage.getItem('nui_admin_token') || ''; } catch (e) {}
+        return fetch('/.netlify/functions/finance-summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
+            body: JSON.stringify({ action: 'close_work', id: id })
+        }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Not saved'); return j.item; }); });
+    },
     // Business money only (personal and foreign-currency rows left out).
     business: function (d) { return d.payments.filter(function (p) { return !p.is_personal && p.currency === 'USD'; }); },
     // Every finished job on record: old Wave invoices (duplicates left out) plus each
