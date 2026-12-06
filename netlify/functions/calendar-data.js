@@ -4,6 +4,7 @@
 // POST { action:'add_event', title, kind:'block'|'reminder', date, time?, note? } | { action:'delete_event', id }
 //      { action:'add_meeting', name, email?, phone?, service?, date, time, type:'video'|'phone' } → { meeting }  (no email goes out here)
 //      { action:'no_show', id } | { action:'send_rebook', id }   (the rebook text only goes when you tap it)
+//      { action:'confirm_booking', id } | { action:'decline_booking', id }   (public bookings wait as 'pending' until you tap one)
 // Auth: X-Admin-Token.
 const { requireAdmin } = require('./utils/security');
 
@@ -52,7 +53,7 @@ exports.handler = async (event) => {
         settle(db(`cal_events?starts_at=gte.${fIso}&starts_at=lte.${tIso}&select=*`)),
       ]);
       const ev = [];
-      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', email: m.client_email || '', type: m.type === 'phone' ? 'phone' : 'video', status: m.status, link: m.zoom_link || '' } }));
+      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : m.status === 'pending' ? 'pending' : (m.status === 'canceled' || m.status === 'declined') ? 'canceled' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', email: m.client_email || '', type: m.type === 'phone' ? 'phone' : 'video', status: m.status, link: m.zoom_link || '' } }));
       rem.forEach((r) => ev.push({ id: r.id, kind: 'followup', date: r.due_on, time: '', title: 'Follow up with ' + (r.customer_name || 'customer'), note: r.note || '' }));
       sites.forEach((s) => { const amt = Number(s.monthly_fee || s.monthly_rate || 0); ev.push({ id: s.id, kind: 'payment', date: s.next_due_date, time: '', title: 'Website payment due: ' + (s.client_name || s.site_name), note: (s.site_name || '') + (amt ? ' · $' + amt : '') }); });
       posts.forEach((p) => { const l = localParts(p.scheduled_for); ev.push({ id: p.id, kind: 'post', date: l.date, time: l.time, title: 'Post to ' + (p.platform || 'social'), note: String(p.caption || '').slice(0, 100) }); });
@@ -91,7 +92,7 @@ exports.handler = async (event) => {
       const time = `${((h + 11) % 12) + 1}:${tm[2]} ${h >= 12 ? 'PM' : 'AM'}`;
       const type = b.type === 'phone' ? 'phone' : 'zoom';
       if (type === 'phone' && !phone) throw fail(400, 'A phone call needs her phone number');
-      const taken = await db(`meetings?date=eq.${b.date}&time=eq.${encodeURIComponent(time)}&status=eq.scheduled&select=id`);
+      const taken = await db(`meetings?date=eq.${b.date}&time=eq.${encodeURIComponent(time)}&status=in.(scheduled,pending)&select=id`);
       if (taken.length) throw fail(409, `You already have a call at ${time} that day`);
       const invite = require('./utils/call-invite');
       const row = { client_name: name, client_email: email || null, client_phone: phone || null, service: str(b.service, 120) || null, type, date: b.date, time, status: 'scheduled', source: 'manual', created_at: new Date().toISOString() };
@@ -103,6 +104,21 @@ exports.handler = async (event) => {
       if (!UUID.test(String(b.id || ''))) throw fail(400, 'Missing event');
       await db(`cal_events?id=eq.${b.id}`, { method: 'DELETE' });
       return ok({ ok: true });
+    }
+    if (b.action === 'confirm_booking' || b.action === 'decline_booking') {
+      const id = Number(b.id); if (!Number.isInteger(id) || id <= 0) throw fail(400, 'Missing call');
+      const m = (await db(`meetings?id=eq.${id}&select=id,client_name,client_phone,client_email,date,time,status,zoom_link,metadata`))[0];
+      if (!m) throw fail(404, 'Call not found');
+      if (m.status !== 'pending') throw fail(409, m.status === 'canceled' ? 'They already canceled this one.' : m.status === 'scheduled' ? 'This call is already confirmed.' : 'This booking is no longer waiting for approval.');
+      const confirm = b.action === 'confirm_booking';
+      const now = new Date().toISOString();
+      const meta = { ...(m.metadata || {}), [confirm ? 'confirmed_at' : 'declined_at']: now };
+      const upd = await db(`meetings?id=eq.${id}&status=eq.pending`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: confirm ? 'scheduled' : 'declined', metadata: meta, updated_at: now }) });
+      if (!upd || !upd.length) throw fail(409, 'This booking changed just now. Refresh and try again.');
+      const notify = require('./utils/booking-notify');
+      const log = (row) => db('communications', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) }).catch(() => {});
+      const sent = confirm ? await notify.confirmed(m, log) : await notify.declined(m, log);
+      return ok({ ok: true, status: confirm ? 'scheduled' : 'declined', textSent: sent.textSent, emailSent: sent.emailSent });
     }
     if (b.action === 'no_show' || b.action === 'send_rebook') {
       const id = Number(b.id); if (!Number.isInteger(id) || id <= 0) throw fail(400, 'Missing call');

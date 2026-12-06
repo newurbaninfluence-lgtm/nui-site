@@ -199,8 +199,8 @@
 <!-- Success Screen -->
 <div class="page success-screen" id="successScreen">
   <div class="success-icon"></div>
-  <h2>You're Booked!</h2>
-  <p>We'll send a confirmation to your phone. See you soon.</p>
+  <h2>Request Sent!</h2>
+  <p>Your time is waiting for approval. You'll get a text with your call link once it's confirmed.</p>
   <div class="success-detail" id="successDetail"></div>
   <p style="font-size:13px;color:var(--muted);">Have questions before the call? Text us at <a href="tel:+12484878747" style="color:var(--red);text-decoration:none;">(248) 487-8747</a></p>
 </div>
@@ -298,7 +298,7 @@ async function renderSlots(dateStr) {
       const res = await fetch(`/.netlify/functions/save-booking?date=${dateStr}`);
       const data = await res.json();
       bookedSlots[dateStr] = (data.meetings || [])
-        .filter(m => m.date === dateStr && m.status !== 'canceled')
+        .filter(m => m.date === dateStr && (m.status === 'scheduled' || m.status === 'pending'))
         .map(m => m.time);
     } catch (e) {
       bookedSlots[dateStr] = [];
@@ -408,7 +408,6 @@ document.getElementById('btnBook').addEventListener('click', async () => {
         date:        selectedDate,
         time:        selectedTime,
         type:        'zoom',
-        status:      'scheduled',
         source:      'booking_page'
       })
     });
@@ -429,7 +428,7 @@ document.getElementById('btnBook').addEventListener('click', async () => {
       })
     }).catch(() => {});
 
-    // The confirmation text and email are sent by the server (save-booking) with the call link.
+    // The server texts and emails a "waiting for approval" note; the call link goes out once Faren confirms.
 
     showSuccess(name, selectedDate, selectedTime, service);
 
@@ -461,7 +460,7 @@ function showSuccess(name, dateStr, time, service) {
     <div class="row"><span>Name</span><span>${name}</span></div>
     <div class="row"><span>Date</span><span>${formatted}</span></div>
     <div class="row"><span>Time</span><span>${time} Detroit time</span></div>
-    <div class="row"><span>Format</span><span>Video call (link sent by text and email)</span></div>
+    <div class="row"><span>Format</span><span>Video call (link sent once confirmed)</span></div>
     ${service ? `<div class="row"><span>Service</span><span>${service}</span></div>` : ''}
   `;
   window.scrollTo(0, 0);

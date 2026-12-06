@@ -6,9 +6,9 @@
 // Env vars: SUPABASE_URL, SUPABASE_SERVICE_KEY
 
 const { requireAdmin } = require('./utils/security');
-const { getBrand, getTransporter, getFromAddress } = require('./utils/agency-brand');
 const invite = require('./utils/call-invite');
 const hours = require('./utils/booking-hours');
+const notify = require('./utils/booking-notify');
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -91,7 +91,7 @@ exports.handler = async (event) => {
       if (meetingData.source === 'booking_page' && meetingData.date && meetingData.time) {
         const why = await hours.problem(meetingData.date, meetingData.time);
         if (why) return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: why, message: why }) };
-        const dayResp = await fetch(`${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&status=eq.scheduled&select=time`, { headers });
+        const dayResp = await fetch(`${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&status=${notify.HOLDS}&select=time`, { headers });
         const day = await dayResp.json();
         if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), meetingData.time)) {
           return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Time slot conflict', message: `The ${meetingData.time} slot on ${meetingData.date} is already booked.` }) };
@@ -100,7 +100,7 @@ exports.handler = async (event) => {
       // Check for time slot conflict
       if (meetingData.date && meetingData.time) {
         const conflictResp = await fetch(
-          `${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&time=eq.${encodeURIComponent(meetingData.time)}&status=eq.scheduled&select=id`,
+          `${SUPABASE_URL}/rest/v1/meetings?date=eq.${meetingData.date}&time=eq.${encodeURIComponent(meetingData.time)}&status=${notify.HOLDS}&select=id`,
           { headers }
         );
         const conflicts = await conflictResp.json();
@@ -128,7 +128,8 @@ exports.handler = async (event) => {
         date:         meetingData.date        || null,
         time:         meetingData.time        || null,
         notes:        meetingData.notes       || null,
-        status:       meetingData.status      || 'scheduled',
+        // Public bookings wait for Faren to confirm them (popup on his Mac, or the calendar).
+        status:       meetingData.source === 'booking_page' ? 'pending' : (meetingData.status || 'scheduled'),
         source:       meetingData.source      || 'manual',
         outcome:      null,
         created_at:   new Date().toISOString()
@@ -186,50 +187,13 @@ exports.handler = async (event) => {
         }
       }
 
-      // A client who booked themselves on the public page gets their confirmation right away.
-      // Calls Faren books by hand wait for him to preview and tap Send in the calendar.
-      let inviteSent = false;
-      if (dbRecord.source === 'booking_page' && dbRecord.client_email && dbRecord.zoom_link) {
-        try {
-          const brand = await getBrand(null);
-          const manageUrl = invite.manageLink(meeting && meeting.id);
-          const mail = invite.build({ name: dbRecord.client_name, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link, brand, manageUrl });
-          const cal = invite.ics({ id: meeting && meeting.id, date: dbRecord.date, time: dbRecord.time, callUrl: dbRecord.zoom_link });
-          await getTransporter(brand).sendMail({ from: getFromAddress(brand), to: dbRecord.client_email, subject: mail.subject, html: mail.html, text: mail.text, attachments: cal ? [cal] : [] });
-          inviteSent = true;
-          await fetch(`${SUPABASE_URL}/rest/v1/communications`, {
-            method: 'POST',
-            headers: { ...headers, 'Prefer': 'return=minimal' },
-            body: JSON.stringify({ channel: 'email', direction: 'outbound', subject: mail.subject, message: mail.text, metadata: { to: dbRecord.client_email, kind: 'call_invite', meeting_id: meeting && meeting.id }, created_at: new Date().toISOString() })
-          }).catch(() => {});
-        } catch (mailErr) {
-          console.warn('Booking confirmation email failed:', mailErr.message);
-        }
-      }
-
-      // Same confirmation by text, from the NUI business line (Quo). Public bookings only.
-      let textSent = false;
-      const digits = String(dbRecord.client_phone || '').replace(/\D/g, '');
-      const e164 = digits.length === 10 ? '+1' + digits : (digits.length === 11 && digits[0] === '1' ? '+' + digits : '');
-      if (dbRecord.source === 'booking_page' && e164 && dbRecord.zoom_link && process.env.OPENPHONE_API_KEY && process.env.OPENPHONE_PHONE_NUMBER) {
-        const first = String(dbRecord.client_name || '').trim().split(/\s+/)[0] || 'there';
-        const sms = `Hi ${first}, you're booked with New Urban Influence on ${invite.whenText(dbRecord.date, dbRecord.time)} (Detroit time). Join the call here: ${dbRecord.zoom_link}${invite.manageLink(meeting && meeting.id) ? ' Change or cancel: ' + invite.manageLink(meeting && meeting.id) : ''} Questions? Text or call (248) 487-8747.`;
-        try {
-          const r = await fetch('https://api.openphone.com/v1/messages', {
-            method: 'POST',
-            headers: { Authorization: process.env.OPENPHONE_API_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content: sms, to: [e164], from: process.env.OPENPHONE_PHONE_NUMBER })
-          });
-          if (!r.ok) throw new Error('Quo ' + r.status);
-          textSent = true;
-          await fetch(`${SUPABASE_URL}/rest/v1/communications`, {
-            method: 'POST',
-            headers: { ...headers, 'Prefer': 'return=minimal' },
-            body: JSON.stringify({ channel: 'sms', direction: 'outbound', message: sms, status: 'sent', metadata: { to: e164, kind: 'call_invite', meeting_id: meeting && meeting.id }, created_at: new Date().toISOString() })
-          }).catch(() => {});
-        } catch (smsErr) {
-          console.warn('Booking confirmation text failed:', smsErr.message);
-        }
+      // A public booking is a request: the client hears it's waiting for approval (no call link yet).
+      // The real confirmation with the call link goes out when Faren taps Confirm (calendar-data confirm_booking).
+      let inviteSent = false, textSent = false;
+      if (dbRecord.source === 'booking_page' && meeting) {
+        const log = (row) => fetch(`${SUPABASE_URL}/rest/v1/communications`, { method: 'POST', headers: { ...headers, 'Prefer': 'return=minimal' }, body: JSON.stringify(row) }).catch(() => {});
+        const sent = await notify.requested(meeting, log);
+        inviteSent = sent.emailSent; textSent = sent.textSent;
       }
 
       return {

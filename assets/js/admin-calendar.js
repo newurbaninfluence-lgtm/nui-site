@@ -1,7 +1,7 @@
 // Calendar: Today, Week and Month. Calls, follow-ups, website payments due, posts, holidays and your own blocked time.
 (function () {
   var S = { view: 'today', cursor: new Date(), events: [], loading: true, err: '', msg: '', add: false, addKind: 'meeting', made: null, sel: null };
-  var KINDS = { call: 'Call', noshow: 'No show', followup: 'Follow up', payment: 'Payment due', post: 'Post', block: 'Blocked', reminder: 'Reminder', holiday: 'Holiday', local: 'Detroit' };
+  var KINDS = { call: 'Call', pending: 'Needs your OK', canceled: 'Canceled', noshow: 'No show', followup: 'Follow up', payment: 'Payment due', post: 'Post', block: 'Blocked', reminder: 'Reminder', holiday: 'Holiday', local: 'Detroit' };
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"'`]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]; }); }
@@ -47,7 +47,7 @@
       '.cal-day h3{margin:0 0 8px;font-size:17px;font-weight:700}.cal-day.today{border-color:rgba(220,38,38,.7);box-shadow:inset 3px 0 0 #dc2626}',
       '.cal-ev{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--admin-border,rgba(255,255,255,.12))}',
       '.cal-ev:first-of-type{border-top:0}.cal-ev.meet{cursor:pointer}.cal-k{flex:0 0 96px;font-size:13px;font-weight:700;border-radius:6px;padding:4px 6px;text-align:center;background:rgba(255,255,255,.14);color:var(--admin-text,#fff)}',
-      '.cal-k.call{background:#dc2626;color:#fff}.cal-k.noshow{background:#7f1d1d;color:#fff}.cal-k.payment{background:#10b981;color:#06281c}.cal-k.followup{background:#3b82f6;color:#fff}',
+      '.cal-k.call{background:#dc2626;color:#fff}.cal-k.noshow{background:#7f1d1d;color:#fff}.cal-k.pending{background:#f59e0b;color:#1a1200}.cal-k.canceled{background:#3f3f46;color:#fff}.cal-k.payment{background:#10b981;color:#06281c}.cal-k.followup{background:#3b82f6;color:#fff}',
       '.cal-m{font-size:15px;font-weight:500}.cal-m b{font-weight:700}.cal-m small{display:block;font-size:14px;margin-top:2px;font-weight:400}',
       '.cal-month{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}',
       '.cal-h{font-size:14px;text-align:center;padding:4px;font-weight:600}',
@@ -88,9 +88,11 @@
         (r.type === 'video' && tel ? '<a class="cal-s" href="tel:+1' + esc(tel) + '">Call</a>' : '') +
         '<button class="cal-s" data-noshow="' + esc(e.id) + '">Mark no show</button></div>';
     }
+    if (e.kind === 'pending') acts = '<div class="cal-act"><button class="cal-s red" data-okbook="' + esc(e.id) + '">Confirm</button><button class="cal-s" data-nobook="' + esc(e.id) + '">Decline</button></div>';
     if (e.kind === 'noshow') acts = '<div class="cal-act"><button class="cal-s blue" data-rebook="' + esc(e.id) + '">Send rebook text</button></div>';
     if (e.own) acts = '<div class="cal-act"><button class="cal-s" data-del="' + esc(e.id) + '">Remove</button></div>';
     var kind = meet ? (r.type === 'phone' ? 'Phone call' : 'Video call') : (KINDS[e.kind] || e.kind);
+    if (e.kind === 'pending' || e.kind === 'canceled') e = Object.assign({}, e, { title: e.title + (e.kind === 'pending' ? ' (waiting for your OK)' : ' (canceled)') });
     return '<div class="cal-ev' + (meet && r.type === 'video' ? ' meet' : '') + '"' + (meet && r.type === 'video' ? ' data-open="' + esc(e.id) + '" data-link="' + esc(r.link) + '"' : '') + '><span class="cal-k ' + esc(e.kind) + '">' + esc(kind) + '</span><div class="cal-m">' + (e.time ? '<b>' + esc(e.time) + '</b>. ' : '') + esc(e.title) + (e.note ? '<small>' + esc(e.note) + '</small>' : '') + acts + '</div></div>';
   }
   function listView(days) {
@@ -197,6 +199,8 @@
       call({ action: 'add_event', kind: S.addKind, title: v('#caTitle'), date: v('#caDate'), time: v('#caTime'), note: v('#caNote') }).then(function () { S.add = false; S.msg = 'Saved to your calendar.'; return load(); }).then(function () { setTimeout(function () { S.msg = ''; render(); }, 4000); }).catch(function (e) { sv.disabled = false; el.querySelector('#caMsg').textContent = e.message; });
     };
     el.querySelectorAll('[data-del]').forEach(function (b) { b.onclick = function () { call({ action: 'delete_event', id: b.getAttribute('data-del') }).then(function () { S.msg = 'Removed.'; return load(); }).catch(function (e) { note(e.message); }); }; });
+    el.querySelectorAll('[data-okbook]').forEach(function (b) { b.onclick = function (ev) { ev.stopPropagation(); b.disabled = true; b.textContent = 'Confirming...'; call({ action: 'confirm_booking', id: b.getAttribute('data-okbook') }).then(function (j) { S.msg = 'Confirmed. ' + (j.textSent || j.emailSent ? 'Their call link was sent.' : 'No text or email went out, so send the link yourself.'); return load(); }).catch(function (e) { b.disabled = false; b.textContent = 'Confirm'; note(e.message); }); }; });
+    el.querySelectorAll('[data-nobook]').forEach(function (b) { b.onclick = function (ev) { ev.stopPropagation(); if (!confirm('Decline this time? They get a text asking them to pick another time.')) return; b.disabled = true; call({ action: 'decline_booking', id: b.getAttribute('data-nobook') }).then(function () { S.msg = 'Declined. They were asked to pick another time.'; return load(); }).catch(function (e) { b.disabled = false; note(e.message); }); }; });
     el.querySelectorAll('[data-noshow]').forEach(function (b) { b.onclick = function (ev) { ev.stopPropagation(); call({ action: 'no_show', id: b.getAttribute('data-noshow') }).then(function () { S.msg = 'Marked as a no show. You can send them a rebook text.'; return load(); }).catch(function (e) { note(e.message); }); }; });
     el.querySelectorAll('[data-rebook]').forEach(function (b) { b.onclick = function () { if (!confirm('Text this person a link to pick a new time, from the business line?')) return; b.disabled = true; call({ action: 'send_rebook', id: b.getAttribute('data-rebook') }).then(function () { note('Rebook text sent.'); }).catch(function (e) { b.disabled = false; note(e.message); }); }; });
   }
