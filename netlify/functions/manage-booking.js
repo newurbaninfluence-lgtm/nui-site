@@ -29,7 +29,7 @@ exports.handler = async (event) => {
     if (event.httpMethod === 'GET') return out(200, { meeting: view });
     if (event.httpMethod !== 'POST') return out(405, {});
     // Confirmed calls and requests still waiting for approval can both be changed or canceled.
-    if (m.status !== 'scheduled' && m.status !== 'pending') return out(409, { error: m.status === 'canceled' ? 'This booking is already canceled.' : 'This booking can no longer be changed.' });
+    if (!['scheduled', 'confirmed', 'pending'].includes(m.status)) return out(409, { error: m.status === 'canceled' ? 'This booking is already canceled.' : 'This booking can no longer be changed.' });
     const start = detroitMs(m.date, m.time);
     if (start != null && start < Date.now()) return out(409, { error: 'This call time has passed.' });
     const patch = { updated_at: new Date().toISOString() };
@@ -42,7 +42,7 @@ exports.handler = async (event) => {
       const ms = detroitMs(date, time);
       const why = ms == null ? 'Pick one of the times shown.' : await hours.problem(date, time);
       if (why) return out(400, { error: why });
-      const day = await fetch(`${url}/rest/v1/meetings?date=eq.${date}&status=in.(scheduled,pending)&id=neq.${id}&select=time`, { headers: h }).then((r) => r.json());
+      const day = await fetch(`${url}/rest/v1/meetings?date=eq.${date}&status=in.(scheduled,confirmed,pending)&id=neq.${id}&select=time`, { headers: h }).then((r) => r.json());
       if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), time)) return out(409, { error: 'That time was just taken. Pick another.' });
       patch.date = date; patch.time = time; meta.rescheduled_at = patch.updated_at;
       Object.assign(meta, addHistory(meta, 'rescheduled', 'client', { from: { date: m.date, time: m.time }, to: { date, time }, was: m.status }));

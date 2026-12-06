@@ -301,7 +301,7 @@ async function renderSlots(dateStr) {
       const res = await fetch(`/.netlify/functions/save-booking?date=${dateStr}`);
       const data = await res.json();
       bookedSlots[dateStr] = (data.meetings || [])
-        .filter(m => m.date === dateStr && (m.status === 'scheduled' || m.status === 'pending'))
+        .filter(m => m.date === dateStr && ['scheduled', 'confirmed', 'pending'].includes(m.status))
         .map(m => m.time);
     } catch (e) {
       bookedSlots[dateStr] = [];

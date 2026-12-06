@@ -19,7 +19,7 @@ exports.handler = async (event) => {
 
   const today = new Date().toISOString().slice(0, 10);
   const until = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
-  const r = await fetch(`${url}/rest/v1/meetings?status=eq.scheduled&date=gte.${today}&date=lte.${until}&select=id,client_name,client_phone,date,time,zoom_link,metadata`, { headers: h });
+  const r = await fetch(`${url}/rest/v1/meetings?status=in.(scheduled,confirmed)&date=gte.${today}&date=lte.${until}&select=id,client_name,client_phone,date,time,zoom_link,metadata`, { headers: h });
   if (!r.ok) return { statusCode: 500, body: JSON.stringify({ error: 'Could not read bookings' }) };
   const meetings = await r.json();
   const now = Date.now(); let sent = 0;

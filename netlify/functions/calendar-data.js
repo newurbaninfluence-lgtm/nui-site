@@ -19,7 +19,7 @@ function historyNote(meta) {
   const h = (meta && Array.isArray(meta.history)) ? meta.history : [];
   const moves = h.filter((e) => e.action === 'rescheduled'), last = h[h.length - 1];
   if (!last) return '';
-  const words = { requested: 'requested', rebooked: 'booked again', confirmed: 'you confirmed', declined: 'you declined', rescheduled: 'they moved it', canceled: 'they canceled' };
+  const words = { requested: 'requested', rebooked: 'booked again', confirmed: 'you confirmed', client_confirmed: 'they confirmed (texted YES)', declined: 'you declined', rescheduled: 'they moved it', canceled: 'they canceled' };
   const when = new Date(last.at).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const from = last.action === 'rescheduled' && last.from ? ` from ${last.from.date} ${last.from.time}` : '';
   return `${moves.length ? 'Changed ' + moves.length + 'x. ' : ''}Last: ${words[last.action] || last.action}${from} (${when})`;
@@ -102,7 +102,7 @@ exports.handler = async (event) => {
       const time = `${((h + 11) % 12) + 1}:${tm[2]} ${h >= 12 ? 'PM' : 'AM'}`;
       const type = b.type === 'phone' ? 'phone' : 'zoom';
       if (type === 'phone' && !phone) throw fail(400, 'A phone call needs her phone number');
-      const taken = await db(`meetings?date=eq.${b.date}&time=eq.${encodeURIComponent(time)}&status=in.(scheduled,pending)&select=id`);
+      const taken = await db(`meetings?date=eq.${b.date}&time=eq.${encodeURIComponent(time)}&status=in.(scheduled,confirmed,pending)&select=id`);
       if (taken.length) throw fail(409, `You already have a call at ${time} that day`);
       const invite = require('./utils/call-invite');
       const row = { client_name: name, client_email: email || null, client_phone: phone || null, service: str(b.service, 120) || null, type, date: b.date, time, status: 'scheduled', source: 'manual', created_at: new Date().toISOString() };

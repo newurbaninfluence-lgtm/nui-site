@@ -90,7 +90,7 @@ async function declined(m, log) {
   return { textSent, emailSent };
 }
 
-// Statuses that hold a time slot: confirmed calls and requests waiting for approval.
-const HOLDS = 'in.(scheduled,pending)';
+// Statuses that hold a time slot: booked calls (scheduled, or confirmed by the client) and requests waiting for approval.
+const HOLDS = 'in.(scheduled,confirmed,pending)';
 
 module.exports = { requested, confirmed, declined, HOLDS };

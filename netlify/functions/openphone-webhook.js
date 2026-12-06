@@ -182,6 +182,21 @@ async function ensureContact(phone, source) {
   return contact;
 }
 
+// The next upcoming call from this phone that is waiting on the client's YES → confirmed.
+async function confirmByText(phone) {
+  const d10 = String(phone || '').replace(/\D/g, '').slice(-10);
+  if (d10.length !== 10) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await fetch(`${SUPABASE_URL}/rest/v1/meetings?client_phone=like.*${d10}&status=eq.scheduled&date=gte.${today}&metadata->>awaiting_client_confirm=not.is.null&select=id,client_name,date,time,metadata&order=date.asc,time.asc&limit=1`, { headers: supaHeaders }).then((r) => r.json());
+  const m = Array.isArray(rows) && rows[0];
+  if (!m) return null;
+  const meta = require('./utils/booking-history').addHistory({ ...(m.metadata || {}), client_confirmed_at: new Date().toISOString() }, 'client_confirmed', 'client', { date: m.date, time: m.time });
+  delete meta.awaiting_client_confirm;
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/meetings?id=eq.${m.id}&status=eq.scheduled`, { method: 'PATCH', headers: { ...supaHeaders, Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'confirmed', metadata: meta, updated_at: new Date().toISOString() }) });
+  if (!r.ok) throw new Error('save ' + r.status);
+  return { id: m.id, name: m.client_name || 'Client', date: m.date, time: m.time };
+}
+
 // ── Event Handlers ────────────────────────────────────────────────
 
 async function handleMessageReceived(obj) {
@@ -217,6 +232,17 @@ async function handleMessageReceived(obj) {
       body: JSON.stringify({ phone, reason: 'user_replied_stop' })
     }).catch(() => {});
     return { action: 'message_received_optout', contactId: contact.id };
+  }
+
+  // ── Client confirms their call by texting YES ─────────────────────
+  // Only when we asked them to (meetings.metadata.awaiting_client_confirm) and the call is still ahead.
+  // Marks it 'confirmed', logs it in the booking's history, alerts Faren, and skips Monty for this reply.
+  if (/^(YES|Y|YEP|YEAH|CONFIRM|CONFIRMED|OK|OKAY)\b/.test(body)) {
+    const done = await confirmByText(phone).catch((e) => { console.warn('[OpenPhone] confirm failed:', e.message); return null; });
+    if (done) {
+      await require('./utils/phone-alert').alertOwner('new_text', `${done.name} confirmed their call for ${done.date} at ${done.time} (texted YES)`, phone);
+      return { action: 'booking_confirmed_by_text', meetingId: done.id, contactId: contact.id };
+    }
   }
 
   // ── Sequence pause on any other inbound ──────────────────────────
