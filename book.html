@@ -61,6 +61,9 @@
   .slot { padding: 10px 6px; text-align: center; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.15s; color: var(--text); background: none; }
   .slot:hover:not(.booked) { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.04); }
   .slot.selected { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; }
+  .slot.rec { border-color: var(--red); position: relative; padding-top: 18px; }
+  .slot.rec::before { content: 'Recommended'; position: absolute; top: 4px; left: 0; right: 0; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--red); }
+  .slot.rec.selected::before { color: #fff; }
   .slot.booked { color: rgba(255,255,255,0.78); cursor: default; text-decoration: line-through; font-size: 12px; }
   .slot-loading { text-align: center; color: var(--muted); font-size: 13px; padding: 20px 0; }
   .no-date-msg { text-align: center; color: var(--muted); font-size: 13px; padding: 20px 0; }
@@ -323,7 +326,7 @@ async function renderSlots(dateStr) {
     row.className = 'slots-grid';
     list.forEach(slot => {
       const btn = document.createElement('button');
-      btn.className = 'slot' + (booked.includes(slot) ? ' booked' : '');
+      btn.className = 'slot' + (booked.includes(slot) ? ' booked' : (slot === NuiHours.recommended() ? ' rec' : ''));
       btn.textContent = slot;
       if (!booked.includes(slot)) {
         btn.addEventListener('click', () => {
@@ -338,7 +341,14 @@ async function renderSlots(dateStr) {
     });
     grid.appendChild(row);
   });
-  if (!open.length) grid.innerHTML = '<div class="no-date-msg">No open times that day. Pick another date.</div>';
+  if (NuiHours.isToday(dateStr)) {
+    const same = NuiHours.sameDayTimes();
+    const tip = document.createElement('div');
+    tip.className = 'no-date-msg'; tip.style.cssText = 'text-align:left;color:var(--text);padding:6px 0 0;';
+    tip.textContent = open.length ? 'Want to talk today? ' + same.join(' or ') + ' is the best time. Or pick any open time tomorrow or later.' : 'Same-day calls are only at ' + (same.join(' or ') || 'no time') + ', and that time is past or taken. Pick any open time tomorrow or later.';
+    grid.insertBefore(tip, grid.firstChild);
+  }
+  if (!open.length && !NuiHours.isToday(dateStr)) grid.innerHTML = '<div class="no-date-msg">No open times that day. Pick another date.</div>';
 
   container.innerHTML = '';
   container.appendChild(grid);

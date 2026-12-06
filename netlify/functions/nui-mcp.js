@@ -248,13 +248,15 @@ const TOOLS = [
   },
   {
     name: 'set_booking_hours',
-    description: 'Change when people can book a call with Faren (live right away, no deploy). Pass only what changes. days: numbers 0-6 (0=Sunday). windows: [{label, start:"9:00 AM", last:"3:30 PM"}] where last is the last start time; a window ending after midnight like 11:00 PM to 1:30 AM is fine. notice_hours: minimum hours ahead. block_dates / unblock_dates: YYYY-MM-DD days Faren is off. Only change hours when Faren asks.',
+    description: 'Change when people can book a call with Faren (live right away, no deploy). Pass only what changes. days: numbers 0-6 (0=Sunday). windows: [{label, start:"9:00 AM", last:"3:30 PM"}] where last is the last start time; a window ending after midnight like 11:00 PM to 1:30 AM is fine. notice_hours: minimum hours ahead. same_day_times: the only times open for a same-day call, e.g. ["12:00 PM"] ([] = no same-day calls); tomorrow on, every open time is bookable. recommended: the time the booking page highlights ("12:00 PM", or "" for none). block_dates / unblock_dates: YYYY-MM-DD days Faren is off. Only change hours when Faren asks.',
     inputSchema: {
       type: 'object',
       properties: {
         days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 } },
         windows: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, start: { type: 'string' }, last: { type: 'string' } }, required: ['start', 'last'] } },
         notice_hours: { type: 'number', minimum: 0 },
+        same_day_times: { type: 'array', items: { type: 'string' } },
+        recommended: { type: 'string' },
         block_dates: { type: 'array', items: { type: 'string' } },
         unblock_dates: { type: 'array', items: { type: 'string' } }
       }
@@ -265,6 +267,8 @@ const TOOLS = [
       if (a.days) next.days = a.days;
       if (a.windows) next.windows = a.windows;
       if (a.notice_hours != null) next.notice_hours = a.notice_hours;
+      if (Array.isArray(a.same_day_times)) next.same_day_times = a.same_day_times;
+      if (a.recommended != null) next.recommended = a.recommended;
       const blocked = new Set(cur.blocked_dates || []);
       (a.block_dates || []).forEach((d) => blocked.add(d));
       (a.unblock_dates || []).forEach((d) => blocked.delete(d));
