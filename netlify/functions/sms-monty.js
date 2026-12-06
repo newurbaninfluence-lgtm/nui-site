@@ -2,7 +2,9 @@
 // Features: Intent Scoring · Sentiment Detection · BANT Extraction
 //           Hot Lead Alerts · Calendly Trigger · CRM Auto-Update
 // Env vars: ANTHROPIC_API_KEY, OPENPHONE_API_KEY, OPENPHONE_PHONE_NUMBER,
-//           SUPABASE_URL, SUPABASE_SERVICE_KEY, ADMIN_EMAIL, CALENDLY_URL
+//           SUPABASE_URL, SUPABASE_SERVICE_KEY, ADMIN_EMAIL
+// Before every reply Monty reads utils/monty-context: Faren's business brief, the live booking rules,
+// and this person's bookings, website, projects, orders, invoices and notes.
 
 const { getBrand, buildSmsSystemPrompt } = require('./utils/agency-brand');
 const { maskEmail, maskPhone, maskName, redact, scrub } = require('./utils/log-safe');
@@ -14,7 +16,8 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
 
-const CALENDLY_URL = process.env.CALENDLY_URL || 'https://calendly.com/newurbaninfluence';
+const montyContext = require('./utils/monty-context');
+const BOOK_URL = montyContext.BOOK_URL; // the NUI booking page (Calendly is no longer used)
 const ADMIN_EMAIL  = process.env.ADMIN_EMAIL  || 'newurbaninfluence@gmail.com';
 
 // ── Internal team numbers — recognized contacts, no sales mode ──
@@ -95,7 +98,7 @@ SOLUTION FRAMING by pain:
 
 STAGE 5 — COMMITMENT:
 "I could set up a free 15-min call — no pitch, just a real conversation. If it makes sense we'll talk further, if not no hard feelings. Worth 15 minutes?"
-→ YES: drop Calendly link → 📅 Book here: ${CALENDLY_URL}
+→ YES: drop the booking link → 📅 Book here: ${BOOK_URL}
 → HESITANT: "What's the main thing making you unsure? Maybe I can clear that up right here."
 → NO: "Totally get it. If anything changes you know where to find us."
 
@@ -303,6 +306,11 @@ exports.handler = async function(event) {
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: CORS_HEADERS, body: '' };
   if (event.httpMethod !== 'POST') return { statusCode: 405, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
 
+  // Off switch (back office Automations, or nui_profile automations.paused includes 'monty_replies'). No deploy needed.
+  if (await require('./utils/automation-switch').isPaused('monty_replies')) {
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ skipped: true, reason: 'monty_paused' }) };
+  }
+
   const ANTHROPIC_API_KEY  = process.env.ANTHROPIC_API_KEY;
   const OPENPHONE_API_KEY  = process.env.OPENPHONE_API_KEY;
   const FROM_NUMBER_ID     = process.env.OPENPHONE_PHONE_NUMBER;
@@ -504,7 +512,7 @@ ${contact.bant_budget ? '💰 Budget signal: ' + contact.bant_budget : ''}
 ${contact.bant_timeline ? '⏰ Timeline signal: ' + contact.bant_timeline : ''}
 ${lastTouch ? '🕐 Last touch' + (lastTouchTime ? ' (' + lastTouchTime + ')' : '') + ': ' + lastTouch : ''}
 ${contact.source_campaign ? '📣 Campaign: ' + contact.source_campaign : ''}
-${contact.calendly_sent ? '📅 Calendly link: ALREADY SENT — do not send again' : ''}
+${contact.calendly_sent ? '📅 Booking link: ALREADY SENT — do not send again' : ''}
 
 COACHING:
 - If you see pain points above, DON'T list them at the person. Let them surface one organically via your question. Use it as a mental map only.
@@ -568,6 +576,14 @@ COACHING:
       clientContext += conversationHistory;
     }
 
+    // ── Who this person is to NUI, plus the business brief and booking rules ──
+    const [bizBrief, who] = await Promise.all([
+      montyContext.brief().catch(() => ''),
+      montyContext.person(contact, cleanPhone, { texts: false }).catch(() => ({ isClient: false, hasBooking: false, text: '' }))
+    ]);
+    const knownPerson = who.isClient || who.hasBooking;
+    if (who.text) clientContext += '\n\nNUI RECORDS FOR THIS PERSON:\n' + who.text;
+
     // ── Check if this is an internal team member ──────────────────────────────
     let teamPhone = fromNumber.replace(/[^\d+]/g, '');
     if (teamPhone.length === 10) teamPhone = '+1' + teamPhone;
@@ -590,14 +606,17 @@ Their message: "${incomingMessage}"
 Respond casually and helpfully as Monty. Short reply. No sales pitch. No NEPQ. Just be useful and human. If they're testing you or asking about a feature, answer directly.`;
     } else {
       // Regular prospect/client
-      userPrompt = `A contact just texted NUI's business phone:\n\n"${incomingMessage}"\n\nPhone: ${fromNumber}\n\n${clientContext}\n\nYour last reply was: "${lastMontyMsg.replace('Monty (you):', '').trim()}"\n\nIMPORTANT: Do NOT repeat or reword your last reply. Continue the conversation naturally from where it left off. Keep it 1-3 sentences. NEPQ style — ask one good question or move them forward. If ready to book, include Calendly link.`;
+      const facts = `FACTS RULE: Only tell them things that are in the records, the brief or the booking rules above. Never make up a date, time, price, balance or how far along their work is. If they ask something the records don't answer, say you'll check with Faren and he'll get back to them today. Booking link: ${BOOK_URL}. If they ask for a time outside the booking rules, say that time isn't open and point them to the closest open time.`;
+      userPrompt = knownPerson
+        ? `${who.isClient ? 'An existing NUI client' : 'Someone with a booking'} just texted NUI's business phone:\n\n"${incomingMessage}"\n\n${clientContext}\n\nYour last reply was: "${lastMontyMsg.replace('Monty (you):', '').trim()}"\n\n${facts}\n\nThis is NOT a sales conversation. Answer what they asked using their records: their call time, their website or project status, how to move their booking. You can say "I'll let Faren know" by name. Use their first name. 1-3 sentences, no pitch, no NEPQ questions.`
+        : `A contact just texted NUI's business phone:\n\n"${incomingMessage}"\n\nPhone: ${fromNumber}\n\n${clientContext}\n\nYour last reply was: "${lastMontyMsg.replace('Monty (you):', '').trim()}"\n\n${facts}\n\nIMPORTANT: Do NOT repeat or reword your last reply. Continue the conversation naturally from where it left off. Keep it 1-3 sentences. NEPQ style — ask one good question or move them forward. If ready to book, include the booking link.`;
     }
 
     const [aiResponse, intelResult] = await Promise.all([
       fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: 300, system: AGENCY_SYSTEM_PROMPT, messages: [{ role: 'user', content: userPrompt }] })
+        body: JSON.stringify({ model: 'claude-haiku-4-5-20251001', max_tokens: 300, system: AGENCY_SYSTEM_PROMPT + (bizBrief ? '\n\n' + bizBrief : ''), messages: [{ role: 'user', content: userPrompt }] })
       }),
       analyzeIntelligence(incomingMessage, conversationHistory, clientContext, ANTHROPIC_API_KEY)
     ]);
@@ -610,10 +629,14 @@ Respond casually and helpfully as Monty. Short reply. No sales pitch. No NEPQ. J
     const aiData = await aiResponse.json();
     let replyText = aiData.content[0]?.text || "Got your message! Let me check and get back to you shortly.";
 
-    // Inject Calendly only if: intelligence confirmed ready AND conversation has history (not first message) AND not already sent
+    // Add the booking link only for new leads: intelligence says ready, not their first message, not already sent.
     const hasHistory = conversationHistory && conversationHistory.includes('Monty (you):');
-    if (intelResult.calendly_ready && hasHistory && !contact?.calendly_sent && !replyText.includes('calendly')) {
-      replyText += `\n\n📅 Book a free 15-min strategy call: ${CALENDLY_URL}`;
+    if (!knownPerson && intelResult.calendly_ready && hasHistory && !contact?.calendly_sent && !replyText.includes(BOOK_URL)) {
+      replyText += `\n\n📅 Book a free 15-min strategy call: ${BOOK_URL}`;
+    }
+    // Monty promised to check with Faren → tell Faren what they asked.
+    if (/check with faren|let faren know|faren will (get|follow|reach)/i.test(replyText)) {
+      require('./utils/phone-alert').alertOwner('new_text', `Monty told ${contact?.first_name || fromNumber} you'd follow up. They asked: ${String(incomingMessage).slice(0, 140)}`, fromNumber).catch(() => {});
     }
 
     console.log(`🤖 Monty → ${maskPhone(fromNumber)}: "${redact(replyText)}" | Score:${intelResult.intent_score} | Sentiment:${intelResult.sentiment}`);
