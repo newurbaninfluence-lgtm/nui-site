@@ -14,6 +14,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TZ = 'America/Detroit';
 
 function dbHeaders(key) { const h = { apikey: key }; if (key.startsWith('eyJ')) h.Authorization = `Bearer ${key}`; return h; }
+// Short plain-words record of what happened to a booking, for the calendar card.
+function historyNote(meta) {
+  const h = (meta && Array.isArray(meta.history)) ? meta.history : [];
+  const moves = h.filter((e) => e.action === 'rescheduled'), last = h[h.length - 1];
+  if (!last) return '';
+  const words = { requested: 'requested', rebooked: 'booked again', confirmed: 'you confirmed', declined: 'you declined', rescheduled: 'they moved it', canceled: 'they canceled' };
+  const when = new Date(last.at).toLocaleString('en-US', { timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const from = last.action === 'rescheduled' && last.from ? ` from ${last.from.date} ${last.from.time}` : '';
+  return `${moves.length ? 'Changed ' + moves.length + 'x. ' : ''}Last: ${words[last.action] || last.action}${from} (${when})`;
+}
 function fail(code, msg) { return Object.assign(new Error(msg), { code }); }
 const str = (v, n) => (v == null ? '' : String(v).trim().slice(0, n));
 function localParts(iso) {
@@ -45,7 +55,7 @@ exports.handler = async (event) => {
       const fIso = `${f}T00:00:00Z`, tIso = `${t}T23:59:59Z`;
       const settle = (p) => p.catch(() => []);
       const [meet, rem, sites, posts, hpost, custom] = await Promise.all([
-        settle(db(`meetings?date=gte.${f}&date=lte.${t}&select=id,client_name,client_phone,client_email,date,time,status,type,service,zoom_link&order=date.asc`)),
+        settle(db(`meetings?date=gte.${f}&date=lte.${t}&select=id,client_name,client_phone,client_email,date,time,status,type,service,zoom_link,metadata&order=date.asc`)),
         settle(db(`crm_reminders?due_on=gte.${f}&due_on=lte.${t}&done=eq.false&select=id,customer_name,due_on,note`)),
         settle(db(`client_sites?select=id,site_name,client_name,next_due_date,monthly_fee,monthly_rate,list_price,billing_status&next_due_date=gte.${f}&next_due_date=lte.${t}`)),
         settle(db(`scheduled_posts?scheduled_for=gte.${fIso}&scheduled_for=lte.${tIso}&select=id,caption,platform,scheduled_for,status`)),
@@ -53,7 +63,7 @@ exports.handler = async (event) => {
         settle(db(`cal_events?starts_at=gte.${fIso}&starts_at=lte.${tIso}&select=*`)),
       ]);
       const ev = [];
-      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : m.status === 'pending' ? 'pending' : (m.status === 'canceled' || m.status === 'declined') ? 'canceled' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', email: m.client_email || '', type: m.type === 'phone' ? 'phone' : 'video', status: m.status, link: m.zoom_link || '' } }));
+      meet.forEach((m) => ev.push({ id: m.id, kind: m.status === 'no_show' ? 'noshow' : m.status === 'pending' ? 'pending' : (m.status === 'canceled' || m.status === 'declined') ? 'canceled' : 'call', date: m.date, time: m.time || '', title: 'Call with ' + (m.client_name || 'new contact'), note: [m.service, m.client_phone, historyNote(m.metadata)].filter(Boolean).join(' · '), ref: { phone: m.client_phone || '', email: m.client_email || '', type: m.type === 'phone' ? 'phone' : 'video', status: m.status, link: m.zoom_link || '' } }));
       rem.forEach((r) => ev.push({ id: r.id, kind: 'followup', date: r.due_on, time: '', title: 'Follow up with ' + (r.customer_name || 'customer'), note: r.note || '' }));
       sites.forEach((s) => { const amt = Number(s.monthly_fee || s.monthly_rate || 0); ev.push({ id: s.id, kind: 'payment', date: s.next_due_date, time: '', title: 'Website payment due: ' + (s.client_name || s.site_name), note: (s.site_name || '') + (amt ? ' · $' + amt : '') }); });
       posts.forEach((p) => { const l = localParts(p.scheduled_for); ev.push({ id: p.id, kind: 'post', date: l.date, time: l.time, title: 'Post to ' + (p.platform || 'social'), note: String(p.caption || '').slice(0, 100) }); });
@@ -112,7 +122,7 @@ exports.handler = async (event) => {
       if (m.status !== 'pending') throw fail(409, m.status === 'canceled' ? 'They already canceled this one.' : m.status === 'scheduled' ? 'This call is already confirmed.' : 'This booking is no longer waiting for approval.');
       const confirm = b.action === 'confirm_booking';
       const now = new Date().toISOString();
-      const meta = { ...(m.metadata || {}), [confirm ? 'confirmed_at' : 'declined_at']: now };
+      const meta = require('./utils/booking-history').addHistory({ ...(m.metadata || {}), [confirm ? 'confirmed_at' : 'declined_at']: now }, confirm ? 'confirmed' : 'declined', 'owner', { date: m.date, time: m.time });
       const upd = await db(`meetings?id=eq.${id}&status=eq.pending`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: confirm ? 'scheduled' : 'declined', metadata: meta, updated_at: now }) });
       if (!upd || !upd.length) throw fail(409, 'This booking changed just now. Refresh and try again.');
       const notify = require('./utils/booking-notify');
@@ -124,7 +134,7 @@ exports.handler = async (event) => {
       const id = Number(b.id); if (!Number.isInteger(id) || id <= 0) throw fail(400, 'Missing call');
       const m = (await db(`meetings?id=eq.${id}&select=id,client_name,client_phone,status`))[0];
       if (!m) throw fail(404, 'Call not found');
-      if (b.action === 'no_show') { await db(`meetings?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'no_show' }) }); return ok({ ok: true }); }
+      if (b.action === 'no_show') { const mm = (await db(`meetings?id=eq.${id}&select=metadata`))[0] || {}; await db(`meetings?id=eq.${id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'no_show', metadata: require('./utils/booking-history').addHistory(mm.metadata, 'no_show', 'owner') }) }); return ok({ ok: true }); }
       const d = String(m.client_phone || '').replace(/\D/g, '');
       const to = d.length === 10 ? '+1' + d : (d.length === 11 && d[0] === '1' ? '+' + d : '');
       if (!to) throw fail(400, 'No phone number on this booking');

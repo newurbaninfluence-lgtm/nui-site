@@ -6,6 +6,7 @@
 const invite = require('./utils/call-invite');
 const hours = require('./utils/booking-hours');
 const { detroitMs } = require('./utils/detroit-time');
+const { addHistory } = require('./utils/booking-history');
 
 const H = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
 const out = (c, o) => ({ statusCode: c, headers: H, body: JSON.stringify(o) });
@@ -35,6 +36,7 @@ exports.handler = async (event) => {
     const meta = { ...(m.metadata || {}) };
     if (b.action === 'cancel') {
       patch.status = 'canceled'; meta.canceled_by = 'client'; meta.canceled_at = patch.updated_at;
+      Object.assign(meta, addHistory(meta, 'canceled', 'client', { date: m.date, time: m.time, was: m.status }));
     } else if (b.action === 'reschedule') {
       const date = String(b.date || ''), time = String(b.time || '');
       const ms = detroitMs(date, time);
@@ -43,6 +45,7 @@ exports.handler = async (event) => {
       const day = await fetch(`${url}/rest/v1/meetings?date=eq.${date}&status=in.(scheduled,pending)&id=neq.${id}&select=time`, { headers: h }).then((r) => r.json());
       if (Array.isArray(day) && invite.tooClose(day.map((d) => d.time), time)) return out(409, { error: 'That time was just taken. Pick another.' });
       patch.date = date; patch.time = time; meta.rescheduled_at = patch.updated_at;
+      Object.assign(meta, addHistory(meta, 'rescheduled', 'client', { from: { date: m.date, time: m.time }, to: { date, time }, was: m.status }));
       const room = invite.roomFromLink(m.zoom_link);
       if (room) patch.zoom_link = invite.clientLink(room, date, time, m.client_name); // the call page shows the new time
       delete meta.rem24; delete meta.rem1; // reminders start over for the new time

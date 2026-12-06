@@ -9,6 +9,7 @@ const { requireAdmin } = require('./utils/security');
 const invite = require('./utils/call-invite');
 const hours = require('./utils/booking-hours');
 const notify = require('./utils/booking-notify');
+const { addHistory } = require('./utils/booking-history');
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -134,6 +135,16 @@ exports.handler = async (event) => {
         outcome:      null,
         created_at:   new Date().toISOString()
       };
+
+      // Record: how this booking started, and whether this person already had another call on the books.
+      let earlier = [];
+      const digits10 = String(dbRecord.client_phone || '').replace(/\D/g, '').slice(-10);
+      if (dbRecord.source === 'booking_page' && digits10.length === 10) {
+        const today = new Date().toISOString().slice(0, 10);
+        const prior = await fetch(`${SUPABASE_URL}/rest/v1/meetings?client_phone=like.*${digits10}&status=${notify.HOLDS}&date=gte.${today}&select=id,date,time`, { headers }).then((r) => r.json()).catch(() => []);
+        earlier = Array.isArray(prior) ? prior.map((p) => ({ id: p.id, date: p.date, time: p.time })) : [];
+      }
+      dbRecord.metadata = addHistory({}, earlier.length ? 'rebooked' : 'requested', dbRecord.source === 'booking_page' ? 'client' : 'owner', earlier.length ? { also_booked: earlier } : {});
 
       if (dbRecord.type === 'zoom' || dbRecord.type === 'video') {
         dbRecord.zoom_link = invite.clientLink(invite.makeRoom(), dbRecord.date, dbRecord.time, dbRecord.client_name);
