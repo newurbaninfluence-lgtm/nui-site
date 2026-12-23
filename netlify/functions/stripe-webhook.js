@@ -6,6 +6,7 @@
 
 const crypto = require('crypto');
 const { maskEmail, maskPhone, maskName, redact, scrub } = require('./utils/log-safe');
+const { recordLedgerPayment } = require('./utils/stripe-ledger');
 
 function verifyStripeSignature(payload, sigHeader, secret) {
   if (!secret) {
@@ -78,6 +79,9 @@ async function recordStripePayment(url, serviceKey, p) {
     body: JSON.stringify(row)
   });
   if (!resp.ok) console.error('payment record failed:', resp.status, (await resp.text()).slice(0, 200));
+  // Same payment into the money list. payment_intent.succeeded also does this and is
+  // the one that makes Stripe retry, so a miss here is only logged.
+  await recordLedgerPayment(url, serviceKey, p).catch((e) => console.error(e.message));
 }
 
 // ── Client-site billing linkage (Phase 1) ─────────────────────────────
@@ -246,6 +250,14 @@ exports.handler = async (event) => {
               { status: 'paid', paid_at: new Date().toISOString() }
             );
           }
+          // Fires for every successful charge, including ones made straight in the
+          // Stripe dashboard that never create a checkout or a subscription invoice.
+          const payer = obj.charges?.data?.[0]?.billing_details || {};
+          await recordLedgerPayment(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+            paymentIntent: obj.id, cents: obj.amount_received, currency: obj.currency,
+            name: payer.name, email: payer.email || obj.receipt_email, description: obj.description,
+            paidAt: obj.created ? new Date(obj.created * 1000).toISOString() : null
+          });
         }
         break;
       }

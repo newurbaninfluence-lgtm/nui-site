@@ -313,8 +313,10 @@
 
     var railBody = '';
     if (state.rail === 'money') {
+      var left = function (i) { return i.status === 'sent' || i.status === 'overdue' ? Math.max(0, Number(i.total || 0) - Number(i.amount_paid || 0)) : 0; };
+      var owes = c.owes + c._invoices.reduce(function (a, i) { return a + left(i); }, 0);
       railBody =
-        '<div class="ch-bal"><div><small>Owes</small><b class="' + (c.owes ? 'red' : '') + '">' + money(c.owes) + '</b></div><div><small>' + (c.sites.length ? 'Next bill' : 'Paid all time') + '</small><b>' + (c.sites.length ? (c.nextDue ? shortDate(c.nextDue) : '—') : money(Math.round(paidAll(c)))) + '</b></div><div><small>Last paid</small><b>' + (c.lastPaid ? shortDate(c.lastPaid) : '—') + '</b></div></div>' +
+        '<div class="ch-bal"><div><small>Owes</small><b class="' + (owes ? 'red' : '') + '">' + money(owes) + '</b></div><div><small>' + (c.sites.length ? 'Next bill' : 'Paid all time') + '</small><b>' + (c.sites.length ? (c.nextDue ? shortDate(c.nextDue) : '—') : money(Math.round(paidAll(c)))) + '</b></div><div><small>Last paid</small><b>' + (c.lastPaid ? shortDate(c.lastPaid) : '—') + '</b></div></div>' +
         (c.ledger && c.ledger.writtenOff ? '<p class="ch-note">' + money(c.ledger.writtenOff) + ' from old invoices was closed out. It is not owed and is not counted as money in.</p>' : '') +
         (c.ledger && c.ledger.payments.length ? '<h4 class="ch-rh">Every payment · ' + money(Math.round(c.ledger.paid)) + '</h4>' + c.ledger.payments.map(function (x) {
           return '<div class="ch-inv"><div class="ch-ic g">' + I.check + '</div><div><b>' + esc(x.source) + '</b><span>' + shortDate(x.paid_on) + (x.memo ? ' · ' + esc(x.memo) : '') + '</span></div><div class="ch-amt"><b>' + money(x.amount) + '</b></div></div>';
@@ -326,7 +328,7 @@
         (c._invoices.length || !(c.ledger && (c.ledger.payments.length || c.ledger.invoices.length)) ? '<h4 class="ch-rh">Invoices in this system</h4>' : '') +
         (c._invoices.length ? c._invoices.map(function (i) {
           var paid = i.status === 'paid' || (Number(i.amount_paid) >= Number(i.total) && Number(i.total) > 0);
-          return '<div class="ch-inv"><div class="ch-ic ' + (paid ? 'g' : '') + '">' + (paid ? I.check : I.doc) + '</div><div><b>' + esc(i.invoice_number ? 'Invoice ' + i.invoice_number : 'Invoice') + '</b><span>' + (paid ? 'Paid ' + shortDate(i.paid_at || i.created_at) : (i.due_date ? 'Due ' + shortDate(i.due_date) : esc(i.status || 'Draft'))) + '</span></div><div class="ch-amt"><b>' + money(i.total) + '</b></div></div>';
+          return '<div class="ch-inv"><div class="ch-ic ' + (paid ? 'g' : '') + '">' + (paid ? I.check : I.doc) + '</div><div><b>' + esc(i.invoice_number ? 'Invoice ' + i.invoice_number : 'Invoice') + '</b><span>' + (paid ? 'Paid ' + shortDate(i.paid_at || i.created_at) : (left(i) ? money(left(i)) + ' still owed' : i.due_date ? 'Due ' + shortDate(i.due_date) : esc(i.status || 'Draft'))) + '</span></div><div class="ch-amt"><b>' + money(i.total) + '</b></div></div>';
         }).join('') : (c.ledger && (c.ledger.payments.length || c.ledger.invoices.length) ? '' : '<p class="ch-empty sm">No invoices on file yet.</p>')) +
         (c.paymentLink ? '<button class="ch-btn wide" onclick="NuiClientHub.copyPayLink()">Copy payment link</button>' : '') +
         '<button class="ch-btn red wide" onclick="showAdminPanel(\'invoices\')">New invoice</button>';

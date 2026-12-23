@@ -100,6 +100,34 @@ async function readStartHere(url, key) {
   return { work, flyerOrders };
 }
 
+// The monthly goal card: what comes in every month now, what is about to start
+// (nui_profile.money_goal), and who still owes on an invoice.
+async function readGoal(url, key) {
+  const get = async (path) => {
+    const r = await fetch(`${url}/rest/v1/${path}`, { headers: dbHeaders(key) });
+    if (!r.ok) throw new Error(`${path.split('?')[0]} read failed (${r.status})`);
+    return r.json();
+  };
+  const [saved, sites, open] = await Promise.all([
+    get('nui_profile?key=eq.money_goal&select=value'),
+    get('client_sites?select=client_name,monthly_fee&status=eq.active&billing_status=eq.active&monthly_fee=gt.0'),
+    get('invoices?select=client_name,total,amount_paid&status=in.(sent,overdue)&order=created_at.desc&limit=200'),
+  ]);
+  if (!saved.length) return null;
+  const sum = (rows, name, value) => Object.values(rows.reduce((m, r) => {
+    const k = r[name] || 'No name';
+    m[k] = m[k] || { client: k, amount: 0 };
+    m[k].amount = Math.round((m[k].amount + value(r)) * 100) / 100;
+    return m;
+  }, {})).filter((x) => x.amount > 0).sort((a, b) => b.amount - a.amount);
+  const paying = sum(sites, 'client_name', (r) => Number(r.monthly_fee));
+  return {
+    goal: Number(saved[0].value.goal), coming: saved[0].value.coming || [], paying,
+    now: paying.reduce((t, p) => t + p.amount, 0),
+    owed: sum(open, 'client_name', (r) => Number(r.total || 0) - Number(r.amount_paid || 0)),
+  };
+}
+
 async function closeWork(url, key, body) {
   const id = Number(body.id);
   if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Missing item id'), { code: 400 });
@@ -139,15 +167,16 @@ exports.handler = async (event) => {
       const customer = await updateCustomer(url, key, body);
       return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ ok: true, customer }) };
     }
-    const [payments, expenses, customers, invoices, startHere] = await Promise.all([
+    const [payments, expenses, customers, invoices, startHere, goal] = await Promise.all([
       readAll(url, key, 'finance_payments', 'paid_on,source,customer,amount,currency,memo,is_personal,name_pending', 'paid_on.desc'),
       readAll(url, key, 'finance_expenses', 'spent_on,vendor,amount,account,category', 'spent_on.desc'),
       readAll(url, key, 'finance_customers', 'id,name,company,email,phone,address,aliases,notes,source,kind', 'name.asc'),
       readAll(url, key, 'finance_invoices', 'customer,source,invoice_no,invoiced_on,items,total,paid,written_off,status,note', 'invoiced_on.desc'),
       // Start here must never take the money screens down with it.
       readStartHere(url, key).catch(e => { console.error('[finance-summary] start here', e.message); return { work: [], flyerOrders: [], error: true }; }),
+      readGoal(url, key).catch(e => { console.error('[finance-summary] goal', e.message); return null; }),
     ]);
-    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices, startHere }) };
+    return { statusCode: 200, headers: HEADERS, body: JSON.stringify({ payments, expenses, customers: customers.filter(c => c.source !== 'merged'), invoices, startHere, goal }) };
   } catch (e) {
     console.error('[finance-summary]', e.message);
     const code = e.code && e.code < 500 ? e.code : 500;

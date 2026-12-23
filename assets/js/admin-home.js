@@ -66,7 +66,17 @@ function _homeStyles() {
         '.hm-done{padding:7px 12px;border-radius:10px;border:1px solid var(--h-line);background:var(--h-raise);color:var(--h-ink);font:600 13px/1 inherit;cursor:pointer;white-space:nowrap}',
         '.hm-done:hover{border-color:var(--h-green)}.hm-done.ok{background:rgba(47,210,122,.16);border-color:var(--h-green);color:var(--h-green)}',
         '.hm-owed{color:var(--h-amber);font-weight:700}',
-        '@media(max-width:900px){.hm-sh-cols{grid-template-columns:1fr}}',
+        '.hm-goal{background:#0b5a3a;border-color:#1c8a5c;color:#fff;padding:26px}',
+        '.hm-goal .hm-h,.hm-goal .hm-sh-t{color:#fff}.hm-goal .hm-sub,.hm-goal span{color:#e3f5ec}',
+        '.hm-goal .hm-big{color:#fff}.hm-goal .hm-big small{font-size:20px;font-weight:600;letter-spacing:0;margin-left:10px}',
+        '.hm-track{position:relative;height:16px;border-radius:999px;background:rgba(0,0,0,.35);overflow:hidden;margin:16px 0 10px}',
+        '.hm-track i{position:absolute;top:0;bottom:0;left:0;border-radius:999px;background:#fff}.hm-track i.soon{background:#5cc797}',
+        '.hm-goal-ask{font-size:15px;font-weight:600;margin:0}',
+        '.hm-goal .hm-sh-cols{grid-template-columns:repeat(3,minmax(0,1fr))}',
+        '.hm-g{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;width:100%;padding:11px 0;border:0;border-bottom:1px solid rgba(255,255,255,.2);background:none;color:#fff;font:inherit;text-align:left;cursor:pointer}',
+        '.hm-g:last-child{border-bottom:0}.hm-g:hover b{text-decoration:underline;text-underline-offset:3px}.hm-g:focus-visible{outline:2px solid #fff;outline-offset:2px}',
+        '.hm-g b{display:block;font-size:14px;font-weight:600;line-height:1.35}.hm-g span span{font-size:13px}.hm-g strong{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}',
+        '@media(max-width:900px){.hm-sh-cols,.hm-goal .hm-sh-cols{grid-template-columns:1fr}}',
         '@media(max-width:1100px){.hm-kpis{grid-template-columns:1fr 1fr}.hm-grid{grid-template-columns:1fr}}',
         '@media(max-width:600px){.hm-big{font-size:40px}.hm-hi{font-size:24px}.hm-src{grid-template-columns:1fr}.hm-src svg{max-width:160px;margin:0 auto}.hm-card{padding:18px}.hm-k .v{font-size:24px}}'
     ].join('\n');
@@ -269,12 +279,37 @@ function _hmRender(d) {
     var cal = '<section class="hm-card"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="hm-h">Calendar</h3><button class="hm-link" onclick="showAdminPanel(\'calendar\')">Open calendar</button></div>' +
         (typeof renderDashCalendar === 'function' ? renderDashCalendar() : '') + '</section>';
 
-    body.innerHTML = _hmStartHere(d.startHere) + hero + '<div style="height:18px"></div>' + kpis + '<div style="height:18px"></div>' +
+    body.innerHTML = _hmGoal(d.goal) + _hmStartHere(d.startHere) + hero + '<div style="height:18px"></div>' + kpis + '<div style="height:18px"></div>' +
         '<div class="hm-grid">' + clients + '<div style="display:grid;gap:18px;align-content:start">' + src + yearCard + '</div></div>' +
         '<div style="height:18px"></div>' + cal;
     var cb = document.getElementById('hmChartBox'); if (cb) { cb.innerHTML = _hmChartHtml(); _hmWireChart(); }
     _hmSearch(_home.q);
 }
+
+// ==================== THE GOAL ====================
+// Always first: monthly money now against the goal, what is about to start, who owes.
+function _hmGoal(g) {
+    if (!g || !g.goal) return '';
+    var soon = _mnySum(g.coming, function (c) { return c.amount || 0; }), pct = function (n) { return Math.min(100, n / g.goal * 100).toFixed(1) + '%'; };
+    var cents = function (n) { return '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); };
+    var short = function (n) { return String(n).replace(/\s*\(.*?\)/g, ''); };
+    var row = function (x, note) {
+        return '<button class="hm-g" data-goal-client="' + _mnyEsc(x.client) + '"><span><b>' + _mnyEsc(short(x.client)) + '</b>' + (note ? '<span>' + _mnyEsc(note) + '</span>' : '') + '</span><strong>' + (x.amount ? cents(x.amount) : 'Price not set') + '</strong></button>';
+    };
+    var col = function (title, rows, none) { return '<div><p class="hm-sh-t">' + title + '</p>' + (rows.join('') || '<p class="hm-sub">' + none + '</p>') + '</div>'; };
+    var left = Math.max(0, g.goal - g.now);
+    return '<section class="hm-card hm-goal" aria-label="Monthly goal"><h3 class="hm-h">The goal: ' + _mnyFmt(g.goal) + ' a month</h3>' +
+        '<div class="hm-big">' + _mnyFmt(g.now) + '<small>a month now</small></div>' +
+        '<div class="hm-track" role="img" aria-label="' + _mnyFmt(g.now) + ' of ' + _mnyFmt(g.goal) + ' a month"><i class="soon" style="width:' + pct(g.now + soon) + '"></i><i style="width:' + pct(g.now) + '"></i></div>' +
+        '<p class="hm-goal-ask">' + (left ? _mnyFmt(left) + ' a month to go.' + (soon ? ' ' + _mnyFmt(g.now + soon) + ' once the next ones start.' : '') + ' Does what you are doing right now get you closer?' : 'You hit it. Time to set a bigger one.') + '</p>' +
+        '<div class="hm-sh-cols">' + col('Paying every month', g.paying.map(function (x) { return row(x); }), 'Nobody yet.') +
+        col('Starting next', g.coming.map(function (x) { return row(x, x.when); }), 'Nobody lined up. Find the next one.') +
+        col('Still owe you', g.owed.map(function (x) { return row(x); }), 'Nobody owes you.') + '</div></section><div style="height:18px"></div>';
+}
+document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-goal-client]');
+    if (b) openCustomerProfile(b.dataset.goalClient);
+});
 
 // ==================== START HERE ====================
 // Top of the dashboard: what needs you, NU Flyers orders not paid yet, and what got

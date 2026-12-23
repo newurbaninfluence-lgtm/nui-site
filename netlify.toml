@@ -479,3 +479,8 @@
 [functions."site-reminders"]
   schedule = "0 16 * * *"
 
+# What clients still owe on open invoices — one email each, 1st and 15th, 11am ET.
+# Off until nui_profile 'balance_reminders' is {"on": true}.
+[functions."balance-reminders"]
+  schedule = "0 16 1,15 * *"
+
